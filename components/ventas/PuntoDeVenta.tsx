@@ -258,9 +258,11 @@ export function PuntoDeVenta({
           )
       : sourceList
 
+    const usingLiveSearch = Boolean(qLower && isOnline && searchResults.length > 0)
     const mapped = baseList.map((p) => {
-      const baseStock =
-        stockPorAlmacen && selectedAlmacenId
+      const baseStock = usingLiveSearch
+        ? p.stock
+        : stockPorAlmacen && selectedAlmacenId
           ? (stockPorAlmacen[p.id]?.[selectedAlmacenId] ?? 0)
           : p.stock
       const localDelta = selectedAlmacenId ? (localSoldDeltas[selectedAlmacenId]?.[p.id] ?? 0) : 0

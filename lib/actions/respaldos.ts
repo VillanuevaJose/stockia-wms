@@ -98,7 +98,10 @@ export async function generarSnapshotAutomaticoAction(): Promise<{
         .from('productos')
         .select('id, sku, nombre, stock, stock_minimo, costo, precio_soles, activo')
         .eq('negocio_id', negocioId),
-      supabase.from('inventario').select('id, almacen_id, producto_id, stock_actual').eq('negocio_id', negocioId),
+      supabase
+        .from('inventario')
+        .select('id, almacen_id, producto_id, stock_actual, almacen:almacen_id!inner(negocio_id)')
+        .eq('almacen.negocio_id', negocioId),
       supabase.from('almacen').select('id, nombre').eq('negocio_id', negocioId),
       supabase.from('proveedor').select('id, razon_social, ruc').eq('negocio_id', negocioId),
     ])
@@ -106,7 +109,12 @@ export async function generarSnapshotAutomaticoAction(): Promise<{
   const snapshotData = {
     almacenes: almacenes || [],
     productos: productos || [],
-    inventario: inventario || [],
+    inventario: (inventario || []).map(({ id, almacen_id, producto_id, stock_actual }) => ({
+      id,
+      almacen_id,
+      producto_id,
+      stock_actual,
+    })),
     proveedores: proveedores || [],
   }
 
@@ -370,8 +378,8 @@ export async function restaurarRespaldoJsonAction(jsonText: string): Promise<{
           .in('id', almacenIds),
         adminClient
           .from('inventario')
-          .select('almacen_id, producto_id, stock_actual')
-          .eq('negocio_id', negocioId)
+          .select('almacen_id, producto_id, stock_actual, almacen:almacen_id!inner(negocio_id)')
+          .eq('almacen.negocio_id', negocioId)
           .in('almacen_id', almacenIds),
       ])
 

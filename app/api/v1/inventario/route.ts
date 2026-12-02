@@ -51,7 +51,6 @@ export async function GET(request: NextRequest) {
   let invQuery = adminClient
     .from('inventario')
     .select('producto_id, stock_actual, almacen:almacen_id!inner (id, nombre, codigo, negocio_id)')
-    .eq('negocio_id', auth.negocio_id)
     .eq('almacen.negocio_id', auth.negocio_id)
 
   if (almacenFilter) {

@@ -60,8 +60,8 @@ export async function GET() {
     supabase.from('productos').select('*').eq('negocio_id', negocioId),
     supabase
       .from('inventario')
-      .select('id, almacen_id, producto_id, stock_actual, updated_at')
-      .eq('negocio_id', negocioId),
+      .select('id, almacen_id, producto_id, stock_actual, updated_at, almacen:almacen_id!inner(negocio_id)')
+      .eq('almacen.negocio_id', negocioId),
     supabase.from('proveedor').select('*').eq('negocio_id', negocioId),
     supabase.from('cliente').select('*').eq('negocio_id', negocioId),
     supabase
@@ -109,7 +109,13 @@ export async function GET() {
     categorias: categorias || [],
     unidades: unidades || [],
     productos: productos || [],
-    inventario: inventario || [],
+    inventario: (inventario || []).map(({ id, almacen_id, producto_id, stock_actual, updated_at }) => ({
+      id,
+      almacen_id,
+      producto_id,
+      stock_actual,
+      updated_at,
+    })),
     proveedores: proveedores || [],
     clientes: clientes || [],
     compras: compras || [],

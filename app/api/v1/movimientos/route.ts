@@ -104,8 +104,8 @@ export async function POST(request: NextRequest) {
 
     const { data: invRows } = await adminClient
       .from('inventario')
-      .select('producto_id, stock_actual')
-      .eq('negocio_id', auth.negocio_id)
+      .select('producto_id, stock_actual, almacen:almacen_id!inner(negocio_id)')
+      .eq('almacen.negocio_id', auth.negocio_id)
       .eq('almacen_id', targetAlmacenId)
       .in('producto_id', matchedIds)
 

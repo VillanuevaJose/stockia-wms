@@ -33,8 +33,8 @@ export default async function VendedorPage() {
       .order('es_principal', { ascending: false }),
     supabase
       .from('inventario')
-      .select('almacen_id, producto_id, stock_actual')
-      .eq('negocio_id', profile.negocio_id),
+      .select('almacen_id, producto_id, stock_actual, almacen:almacen_id!inner(negocio_id)')
+      .eq('almacen.negocio_id', profile.negocio_id),
     supabase
       .from('productos')
       .select(`
@@ -65,7 +65,10 @@ export default async function VendedorPage() {
 
   const almacenes = almacenesDb || []
   const initialAlmacenId =
-    profile.almacen_id || almacenes.find((a) => a.es_principal)?.id || almacenes[0]?.id || ''
+    almacenes.find((a) => a.id === profile.almacen_id)?.id ||
+    almacenes.find((a) => a.es_principal)?.id ||
+    almacenes[0]?.id ||
+    ''
 
   const stockPorAlmacen: Record<string, Record<string, number>> = {}
   if (invRows) {

@@ -161,8 +161,8 @@ export async function registrarVentaAction(
       .eq('activo', true),
     supabase
       .from('inventario')
-      .select('producto_id, stock_actual')
-      .eq('negocio_id', negocio_id)
+      .select('producto_id, stock_actual, almacen:almacen_id!inner(negocio_id)')
+      .eq('almacen.negocio_id', negocio_id)
       .eq('almacen_id', almacen_id)
       .in('producto_id', productIds),
   ])
@@ -303,8 +303,8 @@ export async function buscarProductosParaVentaAction(termino: string, almacenId?
   if (almacenId && data.length > 0) {
     const { data: invRows } = await supabase
       .from('inventario')
-      .select('producto_id, stock_actual')
-      .eq('negocio_id', profile.negocio_id)
+      .select('producto_id, stock_actual, almacen:almacen_id!inner(negocio_id)')
+      .eq('almacen.negocio_id', profile.negocio_id)
       .eq('almacen_id', almacenId)
       .in(
         'producto_id',
