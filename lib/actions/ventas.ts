@@ -26,9 +26,12 @@ export type VentaResult = {
   success: boolean
   error?: string
   venta_id?: string
+  serie?: string
+  correlativo?: number
   numero_comprobante?: string
   codigo_verificacion?: string
   total?: number
+  fecha?: string
 }
 
 function escapePostgrestLike(raw: string): string {
@@ -223,6 +226,8 @@ export async function registrarVentaAction(
 
   const rpcPayload = ventaResp as {
     venta_id?: string
+    serie?: string
+    correlativo?: number
     numero_comprobante?: string
     codigo_verificacion?: string
     total?: number
@@ -264,9 +269,12 @@ export async function registrarVentaAction(
   return {
     success: true,
     venta_id: rpcPayload.venta_id,
+    serie: rpcPayload.serie || serie,
+    correlativo: rpcPayload.correlativo,
     numero_comprobante: rpcPayload.numero_comprobante || `${serie}-00000001`,
     codigo_verificacion: rpcPayload.codigo_verificacion,
     total: Number(rpcPayload.total ?? totalCalculado),
+    fecha: new Date().toISOString(),
   }
 }
 
@@ -531,6 +539,8 @@ export type DetalleVentaCompleto = {
     nombre: string
     ruc: string | null
     direccion: string | null
+    telefono?: string | null
+    logo_url?: string | null
     politica_reembolso_dias: number
     exigir_empaque_sellado: boolean
     permitir_devolucion_parcial: boolean
@@ -612,7 +622,7 @@ export async function obtenerDetalleVentaAction(
       supabase
         .from('negocio')
         .select(
-          'nombre, ruc, direccion, politica_reembolso_dias, exigir_empaque_sellado, permitir_devolucion_parcial, politica_reembolso_texto'
+          'nombre, ruc, direccion, telefono, logo_url, politica_reembolso_dias, exigir_empaque_sellado, permitir_devolucion_parcial, politica_reembolso_texto'
         )
         .eq('id', profile.negocio_id)
         .maybeSingle(),
@@ -692,6 +702,8 @@ export async function obtenerDetalleVentaAction(
         nombre: negocio?.nombre || 'Empresa',
         ruc: negocio?.ruc || null,
         direccion: negocio?.direccion || null,
+        telefono: negocio?.telefono || null,
+        logo_url: negocio?.logo_url || null,
         politica_reembolso_dias: negocio?.politica_reembolso_dias ?? 7,
         exigir_empaque_sellado: negocio?.exigir_empaque_sellado ?? true,
         permitir_devolucion_parcial: negocio?.permitir_devolucion_parcial ?? true,

@@ -21,7 +21,7 @@ import {
   buscarProductosParaVentaAction,
   registrarVentaAction,
   obtenerResumenCajaTurnoAction,
-  type VentaResult,
+  type DetalleVentaCompleto,
   type ResumenCaja,
 } from '../../lib/actions/ventas'
 import {
@@ -34,6 +34,7 @@ import {
   type OfflineSaleEntry,
 } from '../../lib/offline/pos-queue'
 import { PosCameraModal, PosArqueoCajaModal, PosVentaExitosa } from './pos'
+import type { VentaExitosaData } from './pos/PosVentaExitosa'
 
 function subscribeOnlineStatus(cb: () => void) {
   window.addEventListener('online', cb)
@@ -82,6 +83,15 @@ interface Props {
   stockPorAlmacen?: Record<string, Record<string, number>>
   initialAlmacenId?: string
   clientes?: ClientePosOption[]
+  vendedorNombre?: string
+  negocioInfo?: {
+    nombre: string
+    ruc: string | null
+    direccion: string | null
+    telefono: string | null
+    logo_url: string | null
+    permitirParcial: boolean
+  }
   politicaReembolso?: {
     dias: number
     exigirSellado: boolean
@@ -99,6 +109,8 @@ export function PuntoDeVenta({
   stockPorAlmacen,
   initialAlmacenId = '',
   clientes = [],
+  vendedorNombre = 'Cajero',
+  negocioInfo,
   politicaReembolso,
 }: Props) {
   const router = useRouter()
@@ -128,7 +140,7 @@ export function PuntoDeVenta({
   const [isSearching, startSearch] = useTransition()
   const [isSubmitting, startSubmit] = useTransition()
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [ventaExitosa, setVentaExitosa] = useState<(VentaResult & { vuelto?: number }) | null>(null)
+  const [ventaExitosa, setVentaExitosa] = useState<VentaExitosaData | null>(null)
 
   const isOnline = useSyncExternalStore(
     subscribeOnlineStatus,
@@ -510,7 +522,15 @@ export function PuntoDeVenta({
       }
     }
 
-    const itemsSnapshot = carrito.map((i) => ({ id: i.id, cantidad: i.cantidad, nombre: i.nombre }))
+    const itemsSnapshot = carrito.map((i) => ({
+      id: i.id,
+      sku: i.sku,
+      nombre: i.nombre,
+      cantidad: i.cantidad,
+      precio: i.precio,
+    }))
+    const cliObj = clientes.find((c) => c.id === selectedClienteId) || null
+    const almNombre = almacenes.find((a) => a.id === selectedAlmacenId)?.nombre || sedeNombre || 'Sede Principal'
 
     const registrarDeltaLocal = (almId: string) => {
       if (!almId) return
@@ -528,10 +548,78 @@ export function PuntoDeVenta({
       const culqiChargeId =
         metodoPago === 'CULQI' ? `chr_sim_${Date.now().toString().slice(-8)}` : undefined
 
+      const armarComprobanteLocal = (params: {
+        id: string
+        serieDoc: string
+        correlativoDoc: number
+        numeroComp: string
+        codigoVerif?: string
+        totalFinal: number
+        fechaIso: string
+      }): DetalleVentaCompleto => {
+        const totalRound = Math.round(params.totalFinal * 100) / 100
+        const subRound = Math.round((totalRound / 1.18) * 100) / 100
+        const igvRound = Math.round((totalRound - subRound) * 100) / 100
+        return {
+          id: params.id,
+          serie: params.serieDoc,
+          correlativo: params.correlativoDoc,
+          numero_comprobante: params.numeroComp,
+          codigo_verificacion: params.codigoVerif || null,
+          subtotal: subRound,
+          impuesto: igvRound,
+          total: totalRound,
+          estado: 'PAGADA',
+          fecha: params.fechaIso,
+          almacen_id: selectedAlmacenId,
+          cliente: {
+            nombre: cliObj?.nombre_o_razon_social || 'Público General',
+            tipo_documento: cliObj?.tipo_documento || null,
+            documento: cliObj?.numero_documento || null,
+          },
+          vendedor: { nombre: vendedorNombre },
+          almacen: { nombre: almNombre },
+          negocio: {
+            nombre: negocioInfo?.nombre || 'Comercio Stockia',
+            ruc: negocioInfo?.ruc || null,
+            direccion: negocioInfo?.direccion || null,
+            telefono: negocioInfo?.telefono || null,
+            logo_url: negocioInfo?.logo_url || null,
+            politica_reembolso_dias: politicaReembolso?.dias ?? 7,
+            exigir_empaque_sellado: politicaReembolso?.exigirSellado ?? true,
+            permitir_devolucion_parcial: negocioInfo?.permitirParcial ?? true,
+            politica_reembolso_texto: politicaReembolso?.texto || null,
+          },
+          items: itemsSnapshot.map((it) => ({
+            id: it.id,
+            producto_id: it.id,
+            sku: it.sku,
+            nombre: it.nombre,
+            cantidad: it.cantidad,
+            cantidad_devuelta: 0,
+            precio_unitario: it.precio,
+            subtotal: Math.round(it.precio * it.cantidad * 100) / 100,
+          })),
+          pagos: [
+            {
+              id: 'pos-pago-1',
+              metodo: metodoPago,
+              monto: totalRound,
+              referencia:
+                culqiChargeId ||
+                (metodoPago === 'EFECTIVO' ? 'Efectivo en caja' : 'Yape / Plin / Transferencia'),
+              fecha: params.fechaIso,
+            },
+          ],
+        }
+      }
+
       const guardarEnColaOffline = async () => {
+        const createdIso = new Date().toISOString()
+        const numProvisional = `OFFLINE-${serie}-${idempotencyKey.slice(0, 6).toUpperCase()}`
         await enqueueOfflineSale({
           idempotency_key: idempotencyKey,
-          created_at: new Date().toISOString(),
+          created_at: createdIso,
           almacen_id: selectedAlmacenId || undefined,
           cliente_id: selectedClienteId || null,
           serie,
@@ -548,10 +636,18 @@ export function PuntoDeVenta({
         })
         await refreshQueueState()
         setVentaExitosa({
-          success: true,
-          numero_comprobante: `OFFLINE-${serie}-${idempotencyKey.slice(0, 6).toUpperCase()}`,
+          numero_comprobante: numProvisional,
           total,
           vuelto: metodoPago === 'EFECTIVO' ? vuelto : undefined,
+          isOffline: true,
+          comprobante: armarComprobanteLocal({
+            id: idempotencyKey,
+            serieDoc: serie,
+            correlativoDoc: 0,
+            numeroComp: numProvisional,
+            totalFinal: total,
+            fechaIso: createdIso,
+          }),
         })
         setCarrito([])
         setQuery('')
@@ -578,9 +674,26 @@ export function PuntoDeVenta({
           setErrorMsg(res.error || 'Ocurrió un error al procesar la venta.')
         } else {
           registrarDeltaLocal(selectedAlmacenId)
+          const numComp = res.numero_comprobante || `${serie}-00000001`
+          const totalReal = Number(res.total ?? total)
+          const corrNum =
+            res.correlativo ?? (Number(numComp.split('-').pop()) || 1)
+          const fechaIso = res.fecha || new Date().toISOString()
           setVentaExitosa({
-            ...res,
+            venta_id: res.venta_id,
+            numero_comprobante: numComp,
+            codigo_verificacion: res.codigo_verificacion,
+            total: totalReal,
             vuelto: metodoPago === 'EFECTIVO' ? vuelto : undefined,
+            comprobante: armarComprobanteLocal({
+              id: res.venta_id || idempotencyKey,
+              serieDoc: res.serie || serie,
+              correlativoDoc: corrNum,
+              numeroComp: numComp,
+              codigoVerif: res.codigo_verificacion,
+              totalFinal: totalReal,
+              fechaIso,
+            }),
           })
           setCarrito([])
           setQuery('')
@@ -913,7 +1026,6 @@ export function PuntoDeVenta({
               venta={ventaExitosa}
               metodoPago={metodoPago}
               isCulqiSandbox={isCulqiSandbox}
-              politicaReembolso={politicaReembolso}
               onNuevaVenta={nuevaVenta}
             />
           ) : (

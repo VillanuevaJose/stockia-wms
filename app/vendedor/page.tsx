@@ -58,7 +58,9 @@ export default async function VendedorPage() {
       .limit(300),
     supabase
       .from('negocio')
-      .select('politica_reembolso_dias, exigir_empaque_sellado, permitir_devolucion_parcial, politica_reembolso_texto')
+      .select(
+        'nombre, ruc, direccion, telefono, logo_url, politica_reembolso_dias, exigir_empaque_sellado, permitir_devolucion_parcial, politica_reembolso_texto'
+      )
       .eq('id', profile.negocio_id)
       .maybeSingle(),
   ])
@@ -133,6 +135,15 @@ export default async function VendedorPage() {
         stockPorAlmacen={stockPorAlmacen}
         initialAlmacenId={initialAlmacenId}
         clientes={clientesDb || []}
+        vendedorNombre={profile.nombre_completo || 'Cajero'}
+        negocioInfo={{
+          nombre: negocio?.nombre || 'Empresa',
+          ruc: negocio?.ruc || null,
+          direccion: negocio?.direccion || null,
+          telefono: negocio?.telefono || null,
+          logo_url: negocio?.logo_url || null,
+          permitirParcial: negocio?.permitir_devolucion_parcial ?? true,
+        }}
         politicaReembolso={{
           dias: negocio?.politica_reembolso_dias ?? 7,
           exigirSellado: negocio?.exigir_empaque_sellado ?? true,

@@ -24,8 +24,7 @@ import {
   type DetalleVentaCompleto,
   type DevolucionDetalleCompleto,
 } from '@/lib/actions/ventas'
-import { SunatQrCode } from '@/lib/sunat/qr-sunat'
-import { buildSunatQrPayload } from '@/lib/sunat/ubl-builder'
+import { ComprobanteTermico } from './ComprobanteTermico'
 
 interface VentasManagerProps {
   ventas: VentaRow[]
@@ -110,7 +109,12 @@ export function VentasManager({
     setSolDocumento(venta.cliente.documento || '')
     setSolNombre(venta.cliente.nombre !== 'Público General' ? venta.cliente.nombre : '')
     setCodigoVerif('')
-    setMetodoReembolso('EFECTIVO')
+    const metodoOrig = venta.pagos[0]?.metodo
+    setMetodoReembolso(
+      metodoOrig === 'CULQI' || metodoOrig === 'TRANSFERENCIA' || metodoOrig === 'TARJETA'
+        ? metodoOrig
+        : 'EFECTIVO'
+    )
     setRefReembolso('')
     setDevFeedback(null)
 
@@ -479,170 +483,14 @@ export function VentasManager({
             </div>
 
             {modalTab === 'ticket' ? (
-              <div
-                id="print-area"
-                className="p-5 overflow-y-auto space-y-4 font-sans text-[12px] text-[#16201C]"
-              >
-                {/* Encabezado Ticket con datos fiscales reales */}
-                <div className="text-center space-y-1 border-b border-dashed border-[#E7E5DF] pb-3">
-                  <p className="font-bold text-[14px] uppercase">{selectedVenta.negocio.nombre}</p>
-                  <p className="text-[11px] text-[#6B7A72]">{selectedVenta.almacen.nombre}</p>
-                  {selectedVenta.negocio.direccion && (
-                    <p className="text-[10px] text-[#6B7A72]">{selectedVenta.negocio.direccion}</p>
-                  )}
-                  <p className="text-[11px] text-[#6B7A72] tabular-nums">
-                    R.U.C. {selectedVenta.negocio.ruc || 'No registrado'}
-                  </p>
-                  <div className="pt-2">
-                    <span className="font-bold border border-[#16201C] px-2 py-0.5 text-[11px] tabular-nums">
-                      {selectedVenta.serie.startsWith('F')
-                        ? 'FACTURA ELECTRÓNICA'
-                        : 'BOLETA DE VENTA ELECTRÓNICA'}
-                      : {selectedVenta.numero_comprobante}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Metadatos */}
-                <div className="text-[11px] space-y-1 border-b border-dashed border-[#E7E5DF] pb-3 tabular-nums">
-                  <p>
-                    <span className="text-[#6B7A72]">Fecha:</span>{' '}
-                    {new Date(selectedVenta.fecha).toLocaleString('es-PE', { timeZone: 'America/Lima' })}
-                  </p>
-                  <p>
-                    <span className="text-[#6B7A72]">Cliente:</span> {selectedVenta.cliente.nombre}
-                  </p>
-                  {selectedVenta.cliente.documento && (
-                    <p>
-                      <span className="text-[#6B7A72]">Doc:</span> {selectedVenta.cliente.documento}
-                    </p>
-                  )}
-                  <p>
-                    <span className="text-[#6B7A72]">Cajero:</span> {selectedVenta.vendedor.nombre}
-                  </p>
-                  <p>
-                    <span className="text-[#6B7A72]">Estado:</span> {selectedVenta.estado}
-                  </p>
-                  {selectedVenta.codigo_verificacion && (
-                    <p>
-                      <span className="text-[#6B7A72]">Cód. Verificación:</span>{' '}
-                      <strong>{selectedVenta.codigo_verificacion}</strong>
-                    </p>
-                  )}
-                </div>
-
-                {/* Tabla de Items */}
-                <div className="space-y-2 border-b border-dashed border-[#E7E5DF] pb-3">
-                  <div className="flex justify-between text-[10px] text-[#6B7A72] font-bold uppercase">
-                    <span>Cant x Prod</span>
-                    <span>Total</span>
-                  </div>
-                  {selectedVenta.items.length === 0 ? (
-                    <p className="text-[11px] text-[#6B7A72] italic">Sin detalle registrado</p>
-                  ) : (
-                    selectedVenta.items.map((item) => (
-                      <div key={item.id} className="text-[11px]">
-                        <div className="flex justify-between">
-                          <span className="font-medium truncate max-w-[240px]">{item.nombre}</span>
-                          <span className="tabular-nums font-bold">S/ {item.subtotal.toFixed(2)}</span>
-                        </div>
-                        <div className="text-[10px] text-[#6B7A72] tabular-nums">
-                          {item.cantidad} x S/ {item.precio_unitario.toFixed(2)} ({item.sku})
-                          {item.cantidad_devuelta > 0 && (
-                            <span className="ml-2 text-[#B45309] font-semibold">
-                              · Devuelto: {item.cantidad_devuelta}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {/* Totales */}
-                <div className="space-y-1 text-[11px] pt-1 tabular-nums">
-                  <div className="flex justify-between text-[#6B7A72]">
-                    <span>Op. Gravada:</span>
-                    <span>S/ {selectedVenta.subtotal.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-[#6B7A72]">
-                    <span>I.G.V. (18%):</span>
-                    <span>S/ {selectedVenta.impuesto.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between font-bold text-[13px] border-t border-[#16201C] pt-1.5 mt-1">
-                    <span>TOTAL:</span>
-                    <span>S/ {selectedVenta.total.toFixed(2)}</span>
-                  </div>
-                </div>
-
-                {/* Métodos de Pago */}
-                {selectedVenta.pagos.length > 0 && (
-                  <div className="bg-[#FAFAF7] p-2.5 rounded-[4px] text-[10px] space-y-1 tabular-nums">
-                    <span className="font-bold text-[#6B7A72] uppercase tracking-wider block">
-                      Método de Cobro:
-                    </span>
-                    {selectedVenta.pagos.map((p) => (
-                      <div key={p.id} className="flex justify-between">
-                        <span>
-                          {p.metodo} {p.referencia ? `(${p.referencia})` : ''}
-                        </span>
-                        <span className="font-bold">S/ {p.monto.toFixed(2)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Notas de Crédito emitidas si existen */}
-                {devolucionesVenta.length > 0 && (
-                  <div className="p-2.5 rounded-[4px] bg-amber-50 border border-amber-200 text-[10px] space-y-1 tabular-nums">
-                    <span className="font-bold text-amber-900 uppercase block">
-                      Notas de Crédito Asociadas:
-                    </span>
-                    {devolucionesVenta.map((dev) => (
-                      <div key={dev.id} className="flex items-center justify-between">
-                        <span>
-                          {dev.numero_nc} · {dev.motivo_tipo} (-S/ {dev.monto_total.toFixed(2)})
-                        </span>
-                        <a
-                          href={`/api/comprobantes/${selectedVenta.id}/xml?devolucionId=${dev.id}`}
-                          download
-                          className="underline font-semibold text-[#16201C]"
-                        >
-                          XML NC
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Código QR Real Escaneable SUNAT */}
-                <div className="text-center space-y-2 pt-3 border-t border-dashed border-[#E7E5DF]">
-                  <div className="flex justify-center">
-                    <SunatQrCode
-                      value={buildSunatQrPayload({
-                        rucEmisor: selectedVenta.negocio.ruc,
-                        serie: selectedVenta.serie,
-                        correlativo: selectedVenta.correlativo,
-                        impuesto: selectedVenta.impuesto,
-                        total: selectedVenta.total,
-                        fechaIso: selectedVenta.fecha,
-                        clienteTipoDoc: selectedVenta.cliente.tipo_documento,
-                        clienteNumDoc: selectedVenta.cliente.documento,
-                      })}
-                      size={116}
-                    />
-                  </div>
-                  <div className="text-[9px] text-[#6B7A72] leading-tight space-y-0.5">
-                    <p className="font-bold text-[#16201C]">
-                      Representación impresa de la{' '}
-                      {selectedVenta.serie.startsWith('F')
-                        ? 'FACTURA ELECTRÓNICA'
-                        : 'BOLETA DE VENTA ELECTRÓNICA'}
-                    </p>
-                    <p>Plazo comercial cambios/devoluciones: {selectedVenta.negocio.politica_reembolso_dias} días con producto físico y comprobante.</p>
-                    <p>Consulte validez en: https://cpe.sunat.gob.pe</p>
-                  </div>
-                </div>
+              <div className="p-4 sm:p-5 overflow-y-auto bg-[#FAFAF7]">
+                <ComprobanteTermico
+                  venta={selectedVenta}
+                  printElementId="print-area"
+                  devoluciones={devolucionesVenta}
+                  isCulqiSandbox={false}
+                  maskVerificationCode={false}
+                />
               </div>
             ) : (
               /* Pestaña de Devolución y Nota de Crédito Antifraude */
@@ -913,6 +761,16 @@ export function VentasManager({
                         />
                       </div>
                     </div>
+
+                    {selectedVenta.pagos[0]?.metodo &&
+                      selectedVenta.pagos[0].metodo !== 'EFECTIVO' &&
+                      metodoReembolso === 'EFECTIVO' && (
+                        <div className="p-2.5 rounded-[6px] bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                          Alerta antifraude: la compra original se cobró por{' '}
+                          <strong>{selectedVenta.pagos[0].metodo}</strong>. Se recomienda devolver al
+                          mismo medio de pago original para evitar fraude con boleta de tercero.
+                        </div>
+                      )}
 
                     <div>
                       <label htmlFor="dev-detalle" className="block text-[11px] font-semibold mb-1">
