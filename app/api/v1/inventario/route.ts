@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { validateApiKey } from '@/lib/auth/api-key'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export async function GET(request: NextRequest) {
   const auth = await validateApiKey(request)
-  if (!auth.valid) {
+  if (!auth.valid || !auth.negocio_id) {
     return NextResponse.json({ error: auth.error }, { status: 401 })
   }
 
   const { searchParams } = new URL(request.url)
-  const skuFilter = searchParams.get('sku')
-  const almacenFilter = searchParams.get('almacen_id')
+  const rawSku = searchParams.get('sku')?.trim()
+  const skuFilter = rawSku ? rawSku.replace(/[\\%_,.()]/g, '') : ''
+  const almacenFilter = searchParams.get('almacen_id')?.trim() || null
+
+  if (almacenFilter && !z.string().uuid().safeParse(almacenFilter).success) {
+    return NextResponse.json({ error: 'El parámetro almacen_id no tiene formato UUID válido.' }, { status: 400 })
+  }
 
   const adminClient = createAdminClient()
 
@@ -38,14 +44,15 @@ export async function GET(request: NextRequest) {
   const { data: productos, error: prodErr } = await prodQuery
 
   if (prodErr) {
-    return NextResponse.json({ error: 'Error al consultar inventario: ' + prodErr.message }, { status: 500 })
+    return NextResponse.json({ error: 'Error al consultar el catálogo de inventario.' }, { status: 500 })
   }
 
   // 2. Consultar desglose por sedes / almacenes del negocio autenticado
   let invQuery = adminClient
     .from('inventario')
-    .select('producto_id, stock_actual, almacen:almacen_id (id, nombre, codigo)')
+    .select('producto_id, stock_actual, almacen:almacen_id!inner (id, nombre, codigo, negocio_id)')
     .eq('negocio_id', auth.negocio_id)
+    .eq('almacen.negocio_id', auth.negocio_id)
 
   if (almacenFilter) {
     invQuery = invQuery.eq('almacen_id', almacenFilter)
@@ -57,18 +64,21 @@ export async function GET(request: NextRequest) {
     string,
     Array<{ almacen_id: string; almacen_nombre: string; stock: number }>
   > = {}
+  const totalPorProducto: Record<string, number> = {}
 
   if (invSedes) {
     for (const inv of invSedes) {
       const almRel = Array.isArray(inv.almacen) ? inv.almacen[0] : inv.almacen
+      const qty = Number(inv.stock_actual) || 0
       if (!sedesPorProducto[inv.producto_id]) {
         sedesPorProducto[inv.producto_id] = []
       }
       sedesPorProducto[inv.producto_id].push({
-        almacen_id: almRel?.id || '',
-        almacen_nombre: almRel?.nombre || 'Sede General',
-        stock: Number(inv.stock_actual) || 0,
+        almacen_id: (almRel as { id?: string } | null)?.id || '',
+        almacen_nombre: (almRel as { nombre?: string } | null)?.nombre || 'Sede General',
+        stock: qty,
       })
+      totalPorProducto[inv.producto_id] = (totalPorProducto[inv.producto_id] || 0) + qty
     }
   }
 
@@ -78,7 +88,8 @@ export async function GET(request: NextRequest) {
 
   const items = (productos || []).map((p) => {
     const catRel = Array.isArray(p.categoria) ? (p.categoria[0] as CatVal) : (p.categoria as CatVal)
-    const stockTotal = Number(p.stock) || 0
+    const stockTotal =
+      p.id in totalPorProducto ? totalPorProducto[p.id] : Number(p.stock) || 0
     const stockMin = Number(p.stock_minimo) || 0
 
     return {

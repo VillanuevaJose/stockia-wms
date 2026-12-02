@@ -1,6 +1,6 @@
 export default function AdminLoading() {
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto animate-apple-fade">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto ops-fade-in">
       {/* Skeleton Encabezado */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-[#ebebeb] pb-5">
         <div className="space-y-2">

@@ -8,16 +8,13 @@ export async function proxy(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname
 
-  // Rutas protegidas que requieren sesión activa
   const isProtectedPath =
     pathname.startsWith('/admin') ||
     pathname.startsWith('/almacenero') ||
     pathname.startsWith('/vendedor')
 
-  // Rutas públicas de autenticación (si ya tiene sesión, redirige al panel)
   const isAuthPath = pathname.startsWith('/login') || pathname.startsWith('/registro')
 
-  // Si no es ruta protegida ni de auth, continuar inmediatamente (0ms)
   if (!isProtectedPath && !isAuthPath) {
     return supabaseResponse
   }
@@ -47,22 +44,32 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // 1. Si tiene sesión válida verificada criptográficamente por Supabase
   if (user) {
-    const rol = (user.user_metadata?.rol || 'admin') as 'admin' | 'almacenero' | 'vendedor'
+    // Consultar rol y estado real en public.usuarios (nunca confiar en user_metadata editable)
+    const { data: perfil } = await supabase
+      .from('usuarios')
+      .select('rol, activo, negocio_id')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (!perfil || perfil.activo === false || !perfil.negocio_id) {
+      if (isProtectedPath) {
+        const redirectUrl = request.nextUrl.clone()
+        redirectUrl.pathname = '/login'
+        redirectUrl.searchParams.set('error', perfil?.activo === false ? 'desactivado' : 'sin_perfil')
+        return NextResponse.redirect(redirectUrl)
+      }
+      return supabaseResponse
+    }
+
+    const rol = perfil.rol
 
     if (isAuthPath) {
       const redirectUrl = request.nextUrl.clone()
-      redirectUrl.pathname =
-        rol === 'vendedor'
-          ? '/vendedor'
-          : rol === 'almacenero'
-          ? '/almacenero'
-          : '/admin'
+      redirectUrl.pathname = rol === 'vendedor' ? '/vendedor' : '/admin'
       return NextResponse.redirect(redirectUrl)
     }
 
-    // Control de acceso RBAC por rol
     if (rol === 'vendedor') {
       const allowedVendedor =
         pathname === '/vendedor' ||
@@ -79,12 +86,13 @@ export async function proxy(request: NextRequest) {
       const forbiddenAlmacenero =
         pathname.startsWith('/admin/usuarios') ||
         pathname.startsWith('/admin/configuracion') ||
+        pathname.startsWith('/admin/auditoria') ||
         pathname.startsWith('/admin/ventas') ||
         pathname.startsWith('/vendedor')
 
       if (forbiddenAlmacenero) {
         const redirectUrl = request.nextUrl.clone()
-        redirectUrl.pathname = '/almacenero'
+        redirectUrl.pathname = '/admin'
         return NextResponse.redirect(redirectUrl)
       }
     }
@@ -92,7 +100,6 @@ export async function proxy(request: NextRequest) {
     return supabaseResponse
   }
 
-  // 2. Si es ruta protegida y no tiene sesión válida comprobada
   if (isProtectedPath) {
     const redirectUrl = request.nextUrl.clone()
     redirectUrl.pathname = '/login'
@@ -104,10 +111,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    /*
-     * Aplica el proxy a todas las rutas excepto archivos estáticos,
-     * imágenes y favicon.
-     */
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }

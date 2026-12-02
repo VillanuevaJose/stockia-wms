@@ -8,7 +8,9 @@ interface ResumenCaja {
   totalVentas: number
   totalEfectivo: number
   totalDigital: number
+  totalDevolucionesEfectivo?: number
   cantidadVentas: number
+  almacenNombre?: string
 }
 
 interface PosArqueoCajaModalProps {
@@ -16,6 +18,7 @@ interface PosArqueoCajaModalProps {
   onClose: () => void
   resumenCaja: ResumenCaja | null
   isLoadingResumen: boolean
+  almacenId?: string
   onError?: (msg: string) => void
 }
 
@@ -24,6 +27,7 @@ export function PosArqueoCajaModal({
   onClose,
   resumenCaja,
   isLoadingResumen,
+  almacenId,
   onError,
 }: PosArqueoCajaModalProps) {
   const [efectivoContado, setEfectivoContado] = useState<string>('')
@@ -37,6 +41,13 @@ export function PosArqueoCajaModal({
   const contadoNum = parseFloat(efectivoContado || '0')
   const diferenciaArqueo = Math.round((contadoNum - esperadoNum) * 100) / 100
 
+  const handleCloseModal = () => {
+    setEfectivoContado('')
+    setNotasArqueo('')
+    setArqueoResultado(null)
+    onClose()
+  }
+
   const handleGuardarArqueo = () => {
     if (efectivoContado === '') return
     startSubmitArqueo(async () => {
@@ -44,6 +55,7 @@ export function PosArqueoCajaModal({
         monto_esperado: esperadoNum,
         monto_contado: contadoNum,
         notas: notasArqueo,
+        almacen_id: almacenId,
       })
 
       if (res.success) {
@@ -55,16 +67,27 @@ export function PosArqueoCajaModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="arqueo-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs font-sans"
+    >
       <div className="bg-white rounded-[10px] max-w-lg w-full overflow-hidden border border-[#E7E5DF] shadow-2xl">
         <div className="p-4 bg-[#16201C] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Calculator size={18} />
-            <h4 className="text-[15px] font-bold">Arqueo de Caja y Cierre de Turno</h4>
+            <div>
+              <h4 id="arqueo-modal-title" className="text-[15px] font-bold">Arqueo de Caja y Cierre de Turno</h4>
+              {resumenCaja?.almacenNombre && (
+                <p className="text-[11px] text-gray-300">{resumenCaja.almacenNombre}</p>
+              )}
+            </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseModal}
+            aria-label="Cerrar arqueo"
             className="text-gray-300 hover:text-white p-1"
           >
             <X size={18} />
@@ -98,6 +121,13 @@ export function PosArqueoCajaModal({
                     S/ {resumenCaja?.totalDigital.toFixed(2) || '0.00'}
                   </span>
                 </div>
+
+                {(resumenCaja?.totalDevolucionesEfectivo ?? 0) > 0 && (
+                  <div className="col-span-2 text-[11px] text-[#C93B3B] font-medium tabular-nums">
+                    Incluye descuento por devoluciones en efectivo hoy: -S/{' '}
+                    {(resumenCaja?.totalDevolucionesEfectivo ?? 0).toFixed(2)}
+                  </div>
+                )}
 
                 <div className="col-span-2 pt-2 border-t border-[#E7E5DF] flex justify-between text-[12px] text-[#6B7A72]">
                   <span>
@@ -178,7 +208,7 @@ export function PosArqueoCajaModal({
         <div className="p-4 bg-[#FAFAF7] border-t border-[#E7E5DF] flex items-center justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseModal}
             className="px-4 py-2 text-[13px] font-medium text-[#16201C] hover:bg-[#E7E5DF] rounded-[6px] transition-colors cursor-pointer"
           >
             Cerrar

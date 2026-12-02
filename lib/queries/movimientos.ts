@@ -1,5 +1,6 @@
 import { createClient } from '../supabase/server'
 import { withFastCache } from '../cache/fast-cache'
+import { getActiveUserProfile } from '../auth'
 
 export interface MovimientoRow {
   id: string
@@ -25,83 +26,98 @@ export async function getMovimientos(options?: {
   pageSize: number
   totalPages: number
 }> {
-  const cacheKey = `movimientos-${options?.tipo || 'all'}-${options?.q || ''}-${options?.page || 1}`
-  return withFastCache(cacheKey, 20, async () => {
-    const supabase = await createClient()
-  const page = options?.page || 1
+  const profile = await getActiveUserProfile()
+  const page = Number.isFinite(options?.page) && options!.page! > 0 ? Math.floor(options!.page!) : 1
   const pageSize = options?.pageSize || 15
-  const from = (page - 1) * pageSize
-  const to = from + pageSize - 1
+  const safeQ = (options?.q || '').trim()
+  const cacheKey = `movimientos-${options?.tipo || 'all'}-${safeQ}-${page}-${pageSize}`
 
-  let query = supabase
-    .from('movimiento_inventario')
-    .select(`
-      id,
-      tipo,
-      motivo,
-      referencia_tipo,
-      fecha,
-      usuarios:usuario_id (nombre_completo),
-      almacen_origen:almacen_origen_id (nombre),
-      almacen_destino:almacen_destino_id (nombre),
-      detalle:detalle_movimiento (id)
-    `, { count: 'exact' })
+  return withFastCache(
+    cacheKey,
+    20,
+    async () => {
+      const supabase = await createClient()
+      const from = (page - 1) * pageSize
+      const to = from + pageSize - 1
 
-  if (options?.tipo && options.tipo !== 'TODOS') {
-    query = query.eq('tipo', options.tipo)
-  }
+      let query = supabase
+        .from('movimiento_inventario')
+        .select(
+          `
+          id,
+          tipo,
+          motivo,
+          referencia_tipo,
+          fecha,
+          usuarios:usuario_id (nombre_completo),
+          almacen_origen:almacen_origen_id (nombre),
+          almacen_destino:almacen_destino_id (nombre),
+          detalle:detalle_movimiento (id)
+        `,
+          { count: 'exact' }
+        )
 
-  if (options?.q) {
-    query = query.ilike('motivo', `%${options.q}%`)
-  }
+      if (options?.tipo && options.tipo !== 'TODOS') {
+        query = query.eq('tipo', options.tipo)
+      }
 
-  const { data, count, error } = await query
-    .order('fecha', { ascending: false })
-    .range(from, to)
+      if (safeQ) {
+        query = query.ilike('motivo', `%${safeQ.replace(/[,().*%\\]/g, ' ').trim()}%`)
+      }
 
-  if (error || !data || data.length === 0) {
-    return {
-      movimientos: [],
-      total: 0,
-      page: 1,
-      pageSize,
-      totalPages: 1,
-    }
-  }
+      const { data, count, error } = await query
+        .order('fecha', { ascending: false })
+        .range(from, to)
 
-interface RawMovimientoItem {
-  id: string
-  tipo: MovimientoRow['tipo']
-  motivo: string
-  referencia_tipo?: string
-  fecha: string
-  usuarios?: { nombre_completo?: string }
-  almacen_origen?: { nombre?: string }
-  almacen_destino?: { nombre?: string }
-  detalle?: unknown[]
-}
+      if (error || !data || data.length === 0) {
+        return {
+          movimientos: [],
+          total: count || 0,
+          page,
+          pageSize,
+          totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
+        }
+      }
 
-  const movimientos: MovimientoRow[] = data.map((item) => {
-    const raw = item as unknown as RawMovimientoItem
-    return {
-      id: raw.id,
-      tipo: raw.tipo,
-      motivo: raw.motivo,
-      referencia_tipo: raw.referencia_tipo || null,
-      fecha: raw.fecha,
-      usuario_nombre: raw.usuarios?.nombre_completo || 'Operador',
-      almacen_origen_nombre: raw.almacen_origen?.nombre || 'Almacén Central',
-      almacen_destino_nombre: raw.almacen_destino?.nombre || 'Destino',
-      total_items: Array.isArray(raw.detalle) ? raw.detalle.length : 1,
-    }
-  })
+      interface RawMovimientoItem {
+        id: string
+        tipo: MovimientoRow['tipo']
+        motivo: string
+        referencia_tipo?: string
+        fecha: string
+        usuarios?: { nombre_completo?: string }
+        almacen_origen?: { nombre?: string }
+        almacen_destino?: { nombre?: string }
+        detalle?: unknown[]
+      }
 
-    return {
-      movimientos,
-      total: count || movimientos.length,
-      page,
-      pageSize,
-      totalPages: Math.ceil((count || movimientos.length) / pageSize),
-    }
-  })
+      const movimientos: MovimientoRow[] = data.map((item) => {
+        const raw = item as unknown as RawMovimientoItem
+        const origenDefault = raw.tipo === 'ENTRADA' ? 'Ingreso Externo' : '-'
+        const destinoDefault = raw.tipo === 'SALIDA' ? 'Despacho Externo' : '-'
+
+        return {
+          id: raw.id,
+          tipo: raw.tipo,
+          motivo: raw.motivo,
+          referencia_tipo: raw.referencia_tipo || null,
+          fecha: raw.fecha,
+          usuario_nombre: raw.usuarios?.nombre_completo || 'Operador',
+          almacen_origen_nombre: raw.almacen_origen?.nombre || origenDefault,
+          almacen_destino_nombre: raw.almacen_destino?.nombre || destinoDefault,
+          total_items: Array.isArray(raw.detalle) ? raw.detalle.length : 1,
+        }
+      })
+
+      const total = count || movimientos.length
+      return {
+        movimientos,
+        total,
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      }
+    },
+    profile?.negocio_id
+  )
 }

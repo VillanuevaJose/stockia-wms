@@ -26,6 +26,7 @@ export interface VerificacionRespaldoResult {
   integridad_ok?: boolean
   checksum_calculado?: string
   counts?: Record<string, number>
+  truncated_tables?: string[]
 }
 
 export async function getHistorialRespaldosAction(): Promise<RespaldoHistorialItem[]> {
@@ -97,7 +98,7 @@ export async function generarSnapshotAutomaticoAction(): Promise<{
         .from('productos')
         .select('id, sku, nombre, stock, stock_minimo, costo, precio_soles, activo')
         .eq('negocio_id', negocioId),
-      supabase.from('inventario').select('id, almacen_id, producto_id, stock_actual'),
+      supabase.from('inventario').select('id, almacen_id, producto_id, stock_actual').eq('negocio_id', negocioId),
       supabase.from('almacen').select('id, nombre').eq('negocio_id', negocioId),
       supabase.from('proveedor').select('id, razon_social, ruc').eq('negocio_id', negocioId),
     ])
@@ -188,6 +189,7 @@ export async function verificarRespaldoJsonAction(
       negocio_nombre?: string
       checksum_sha256?: string
       counts?: Record<string, number>
+      truncated_tables?: string[]
       data?: unknown
     }
 
@@ -217,6 +219,7 @@ export async function verificarRespaldoJsonAction(
       integridad_ok: integridadOk,
       checksum_calculado: checksumCalculado,
       counts: parsed.counts || {},
+      truncated_tables: parsed.truncated_tables || [],
     }
   } catch {
     return { valid: false, error: 'El archivo no contiene JSON válido.' }
@@ -232,6 +235,7 @@ export async function restaurarRespaldoJsonAction(jsonText: string): Promise<{
     proveedores: number
     clientes: number
     productos: number
+    inventario: number
   }
 }> {
   if (!jsonText.trim()) {
@@ -297,73 +301,138 @@ export async function restaurarRespaldoJsonAction(jsonText: string): Promise<{
     const d = parsed.data
     const adminClient = createAdminClient()
 
-    const almacenes = (d.almacenes || []).map((r) => ({ ...r, negocio_id: negocioId }))
-    const categorias = (d.categorias || []).map((r) => ({ ...r, negocio_id: negocioId }))
-    const unidades = (d.unidades || []).map((r) => ({ ...r, negocio_id: negocioId }))
-    const proveedores = (d.proveedores || []).map((r) => ({ ...r, negocio_id: negocioId }))
-    const clientes = (d.clientes || []).map((r) => ({ ...r, negocio_id: negocioId }))
-    const productos = (d.productos || []).map((r) => ({ ...r, negocio_id: negocioId }))
+    type TenantTable =
+      | 'almacen'
+      | 'categoria'
+      | 'unidad_medida'
+      | 'proveedor'
+      | 'cliente'
+      | 'productos'
 
-    if (almacenes.length > 0) {
-      await adminClient.from('almacen').upsert(almacenes, { onConflict: 'id' })
-    }
-    if (categorias.length > 0) {
-      await adminClient.from('categoria').upsert(categorias, { onConflict: 'id' })
-    }
-    if (unidades.length > 0) {
-      await adminClient.from('unidad_medida').upsert(unidades, { onConflict: 'id' })
-    }
-    if (proveedores.length > 0) {
-      await adminClient.from('proveedor').upsert(proveedores, { onConflict: 'id' })
-    }
-    if (clientes.length > 0) {
-      await adminClient.from('cliente').upsert(clientes, { onConflict: 'id' })
-    }
-    if (productos.length > 0) {
-      await adminClient.from('productos').upsert(productos, { onConflict: 'id' })
+    const safeUpsertTenantRows = async (
+      table: TenantTable,
+      rows: Array<Record<string, unknown>>
+    ) => {
+      if (rows.length === 0) return
+      const sanitized: Array<Record<string, unknown>> = rows.map((r) => ({
+        ...r,
+        negocio_id: negocioId,
+      }))
+      const ids = sanitized
+        .map((r) => (typeof r.id === 'string' ? r.id : null))
+        .filter((id): id is string => Boolean(id))
+
+      if (ids.length > 0) {
+        const { data: conflicts, error: confErr } = await adminClient
+          .from(table)
+          .select('id, negocio_id')
+          .in('id', ids)
+          .neq('negocio_id', negocioId)
+
+        if (confErr) throw new Error(`Error verificando ${table}: ${confErr.message}`)
+        if (conflicts && conflicts.length > 0) {
+          throw new Error(`Conflicto de aislamiento en ${table}: identificador perteneciente a otra empresa.`)
+        }
+      }
+
+      const { error: upsertErr } = await adminClient
+        .from(table)
+        .upsert(sanitized as never, { onConflict: 'id' })
+
+      if (upsertErr) {
+        throw new Error(`Error restaurando ${table}: ${upsertErr.message}`)
+      }
     }
 
-    // Reconciliar existencias por sede mediante registrar_movimiento (respetando trigger Kardex)
+    const almacenes = d.almacenes || []
+    const categorias = d.categorias || []
+    const unidades = d.unidades || []
+    const proveedores = d.proveedores || []
+    const clientes = d.clientes || []
+    const productos = d.productos || []
+
+    await safeUpsertTenantRows('almacen', almacenes)
+    await safeUpsertTenantRows('categoria', categorias)
+    await safeUpsertTenantRows('unidad_medida', unidades)
+    await safeUpsertTenantRows('proveedor', proveedores)
+    await safeUpsertTenantRows('cliente', clientes)
+    await safeUpsertTenantRows('productos', productos)
+
+    // Reconciliar existencias por sede mediante registrar_movimiento (agrupado por sede/dirección)
+    let inventarioReconciliado = 0
     if (d.inventario && d.inventario.length > 0) {
       const almacenIds = [...new Set(d.inventario.map((i) => i.almacen_id).filter(Boolean))]
-      const { data: invActual } = await adminClient
-        .from('inventario')
-        .select('almacen_id, producto_id, stock_actual')
-        .in('almacen_id', almacenIds)
+      const [{ data: almsValidos }, { data: invActual }] = await Promise.all([
+        adminClient
+          .from('almacen')
+          .select('id')
+          .eq('negocio_id', negocioId)
+          .in('id', almacenIds),
+        adminClient
+          .from('inventario')
+          .select('almacen_id, producto_id, stock_actual')
+          .eq('negocio_id', negocioId)
+          .in('almacen_id', almacenIds),
+      ])
 
+      const validAlms = new Set((almsValidos || []).map((a) => a.id))
       const mapaActual = new Map<string, number>()
       for (const row of invActual || []) {
         mapaActual.set(`${row.almacen_id}:${row.producto_id}`, Number(row.stock_actual) || 0)
       }
 
+      const ajustesPorGrupo = new Map<
+        string,
+        {
+          almacenId: string
+          esIngreso: boolean
+          detalles: Array<{ producto_id: string; cantidad: number; costo_unitario: number }>
+        }
+      >()
+
       for (const item of d.inventario) {
+        if (!validAlms.has(item.almacen_id) || !item.producto_id) continue
         const actual = mapaActual.get(`${item.almacen_id}:${item.producto_id}`) ?? 0
-        const deseado = Number(item.stock_actual) || 0
+        const deseado = Math.max(0, Number(item.stock_actual) || 0)
         const diff = Math.round((deseado - actual) * 100) / 100
         if (diff !== 0) {
           const esIngreso = diff > 0
-          await adminClient.rpc('registrar_movimiento', {
-            p_negocio_id: negocioId,
-            p_usuario_id: user.id,
-            p_tipo: 'AJUSTE',
-            p_motivo: 'Restauración de stock desde respaldo SHA-256',
-            p_almacen_origen_id: esIngreso ? null : item.almacen_id,
-            p_almacen_destino_id: esIngreso ? item.almacen_id : null,
-            p_detalles: [
-              {
-                producto_id: item.producto_id,
-                cantidad: Math.abs(diff),
-                costo_unitario: 0,
-              },
-            ],
-            p_referencia_tipo: 'RESTAURACION_RESPALDO',
-            p_referencia_id: null,
+          const key = `${item.almacen_id}:${esIngreso ? 'IN' : 'OUT'}`
+          const group = ajustesPorGrupo.get(key) || {
+            almacenId: item.almacen_id,
+            esIngreso,
+            detalles: [],
+          }
+          group.detalles.push({
+            producto_id: item.producto_id,
+            cantidad: Math.abs(diff),
+            costo_unitario: 0,
           })
+          ajustesPorGrupo.set(key, group)
+        }
+        inventarioReconciliado++
+      }
+
+      for (const group of ajustesPorGrupo.values()) {
+        const { error: rpcErr } = await adminClient.rpc('registrar_movimiento', {
+          p_negocio_id: negocioId,
+          p_usuario_id: user.id,
+          p_tipo: 'AJUSTE',
+          p_motivo: 'Restauración de stock desde respaldo SHA-256',
+          p_almacen_origen_id: group.esIngreso ? undefined : group.almacenId,
+          p_almacen_destino_id: group.esIngreso ? group.almacenId : undefined,
+          p_detalles: group.detalles,
+          p_referencia_tipo: 'RESTAURACION_RESPALDO',
+          p_referencia_id: undefined,
+        })
+
+        if (rpcErr) {
+          throw new Error(`Error reconciliando stock en sede: ${rpcErr.message}`)
         }
       }
     }
 
-    await adminClient.from('auditoria').insert({
+    const { error: audErr } = await adminClient.from('auditoria').insert({
       negocio_id: negocioId,
       usuario_id: user.id,
       tabla: 'respaldos',
@@ -379,16 +448,23 @@ export async function restaurarRespaldoJsonAction(jsonText: string): Promise<{
           proveedores: proveedores.length,
           clientes: clientes.length,
           productos: productos.length,
+          inventario: inventarioReconciliado,
         },
         usuario_nombre: usuario.nombre_completo || user.email || 'Administrador',
         fecha: new Date().toISOString(),
       },
     })
 
-    invalidateFastCache('inventario-fisico')
-    invalidateFastCache('reabastecimiento-rop')
-    invalidateFastCache('dashboard-data')
-    invalidateFastCache('anomalias-operativas')
+    if (audErr) {
+      throw new Error(`Respaldo restaurado pero falló el registro de auditoría: ${audErr.message}`)
+    }
+
+    invalidateFastCache('inventario-fisico', negocioId)
+    invalidateFastCache('reabastecimiento-rop', negocioId)
+    invalidateFastCache('dashboard-data', negocioId)
+    invalidateFastCache('anomalias-operativas', negocioId)
+    invalidateFastCache('kardex-sunat', negocioId)
+    invalidateFastCache('movimientos', negocioId)
     revalidatePath('/admin')
     revalidatePath('/admin/productos')
     revalidatePath('/admin/inventario')
@@ -403,6 +479,7 @@ export async function restaurarRespaldoJsonAction(jsonText: string): Promise<{
         proveedores: proveedores.length,
         clientes: clientes.length,
         productos: productos.length,
+        inventario: inventarioReconciliado,
       },
     }
   } catch (err) {

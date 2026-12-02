@@ -34,6 +34,7 @@ interface ProductosClientProps {
   categorias: CategoriaItem[]
   unidades: UnidadItem[]
   almacenes: AlmacenItem[]
+  userRole?: 'admin' | 'almacenero' | 'vendedor'
 }
 
 export function ProductosClient({
@@ -45,17 +46,21 @@ export function ProductosClient({
   categorias,
   unidades,
   almacenes,
+  userRole = 'admin',
 }: ProductosClientProps) {
+  const canEdit = userRole !== 'vendedor'
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [isCargaMasivaOpen, setIsCargaMasivaOpen] = useState(false)
   const [productoEditar, setProductoEditar] = useState<ProductoRow | null>(null)
 
   const handleOpenNuevo = () => {
+    if (!canEdit) return
     setProductoEditar(null)
     setIsDrawerOpen(true)
   }
 
   const handleEditar = (producto: ProductoRow) => {
+    if (!canEdit) return
     setProductoEditar(producto)
     setIsDrawerOpen(true)
   }
@@ -72,6 +77,7 @@ export function ProductosClient({
         categorias={categorias}
         onOpenNuevo={handleOpenNuevo}
         onOpenCargaMasiva={() => setIsCargaMasivaOpen(true)}
+        canEdit={canEdit}
       />
 
       {/* Tabla Densa de Productos */}
@@ -82,10 +88,11 @@ export function ProductosClient({
         pageSize={pageSize}
         totalPages={totalPages}
         onEditar={handleEditar}
+        canEdit={canEdit}
       />
 
       {/* Modal de Carga Masiva (Excel / CSV) */}
-      {isCargaMasivaOpen && (
+      {canEdit && isCargaMasivaOpen && (
         <CargaMasivaModal
           isOpen={isCargaMasivaOpen}
           onClose={() => setIsCargaMasivaOpen(false)}
@@ -94,7 +101,7 @@ export function ProductosClient({
       )}
 
       {/* Drawer Lateral de Creación / Edición */}
-      {isDrawerOpen && (
+      {canEdit && isDrawerOpen && (
         <ProductoDrawer
           key={productoEditar ? `edit-${productoEditar.id}` : 'nuevo'}
           isOpen={isDrawerOpen}

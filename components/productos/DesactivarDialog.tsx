@@ -1,6 +1,7 @@
 'use client'
 
-import React from 'react'
+import React, { useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { desactivarProducto } from '../../app/admin/actions'
 import { toast } from '../ui/Toast'
 
@@ -11,12 +12,25 @@ interface DesactivarDialogProps {
 }
 
 export function DesactivarDialog({ producto, isOpen, onClose }: DesactivarDialogProps) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
+
   if (!isOpen || !producto) return null
 
-  const handleAction = async (formData: FormData) => {
-    await desactivarProducto(formData)
-    toast.success('Producto desactivado del catálogo')
-    onClose()
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+
+    startTransition(async () => {
+      const res = await desactivarProducto(formData)
+      if (res?.success) {
+        toast.success('Producto desactivado del catálogo')
+        router.refresh()
+        onClose()
+      } else {
+        toast.error(res?.error || 'No se pudo desactivar el producto')
+      }
+    })
   }
 
   return (
@@ -24,7 +38,9 @@ export function DesactivarDialog({ producto, isOpen, onClose }: DesactivarDialog
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/30 transition-opacity"
-        onClick={onClose}
+        onClick={() => {
+          if (!isPending) onClose()
+        }}
         aria-hidden="true"
       />
 
@@ -44,20 +60,22 @@ export function DesactivarDialog({ producto, isOpen, onClose }: DesactivarDialog
           </p>
         </div>
 
-        <form action={handleAction} className="flex items-center justify-end gap-2 pt-3 border-t border-[#E7E5DF]">
+        <form onSubmit={handleSubmit} className="flex items-center justify-end gap-2 pt-3 border-t border-[#E7E5DF]">
           <input type="hidden" name="id" value={producto.id} />
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-[6px] text-[13px] font-medium text-[#16201C] bg-white border border-[#E7E5DF] hover:bg-[#F4F3EF] transition-colors cursor-pointer"
+            disabled={isPending}
+            className="px-3 py-1.5 rounded-[6px] text-[13px] font-medium text-[#16201C] bg-white border border-[#E7E5DF] hover:bg-[#F4F3EF] disabled:opacity-40 transition-colors cursor-pointer"
           >
             Cancelar
           </button>
           <button
             type="submit"
-            className="px-3.5 py-1.5 rounded-[6px] text-[13px] font-medium text-white bg-[#C93B3B] hover:bg-[#B32D2D] transition-colors cursor-pointer"
+            disabled={isPending}
+            className="px-3.5 py-1.5 rounded-[6px] text-[13px] font-medium text-white bg-[#C93B3B] hover:bg-[#B32D2D] disabled:opacity-40 transition-colors cursor-pointer"
           >
-            Confirmar Desactivación
+            {isPending ? 'Desactivando...' : 'Confirmar Desactivación'}
           </button>
         </form>
       </div>

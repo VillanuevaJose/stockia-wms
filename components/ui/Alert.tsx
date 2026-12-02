@@ -48,7 +48,7 @@ export function Alert({ variant = 'info', title, children, className = '', ...pr
 
   return (
     <div
-      role="alert"
+      role={variant === 'error' || variant === 'warning' ? 'alert' : 'status'}
       className={`flex items-start gap-2.5 p-3 rounded-[6px] border text-[13px] font-sans ${styles.container} ${className}`}
       {...props}
     >

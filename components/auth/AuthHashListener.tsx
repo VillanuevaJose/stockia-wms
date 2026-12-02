@@ -25,21 +25,27 @@ export function AuthHashListener() {
           access_token: accessToken,
           refresh_token: refreshToken,
         })
-        .then(({ data, error }) => {
+        .then(async ({ data, error }) => {
           if (!error && data.session) {
-            // Limpiar el hash de la barra de direcciones por seguridad
             window.history.replaceState(null, '', window.location.pathname)
 
             const isInvite =
               type === 'invite' ||
               type === 'recovery' ||
-              !data.session.user.user_metadata?.password_set
+              data.session.user.user_metadata?.password_set === false
 
             if (isInvite) {
               router.replace('/completar-invitacion')
-            } else {
-              router.replace('/admin')
+              return
             }
+
+            const { data: perfil } = await supabase
+              .from('usuarios')
+              .select('rol')
+              .eq('id', data.session.user.id)
+              .maybeSingle()
+
+            router.replace(perfil?.rol === 'vendedor' ? '/vendedor' : '/admin')
           }
         })
     }

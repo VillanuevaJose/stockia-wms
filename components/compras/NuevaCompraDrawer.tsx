@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
@@ -63,6 +63,41 @@ export function NuevaCompraDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [success, setSuccess] = useState(false)
 
+  const resetFormState = () => {
+    setProveedorId(proveedores[0]?.id || '')
+    setNuevoProveedor('')
+    setNuevoRuc('')
+    setCrearNuevoProv(false)
+    setAlmacenId(almacenes[0]?.id || '')
+    setNumeroComprobante('')
+    setNotas('')
+    setLineas([
+      {
+        producto_id: productos[0]?.id || '',
+        cantidad: 1,
+        costo_unitario: productos[0]?.costo || 0,
+      },
+    ])
+    setXmlResumen(null)
+    setErrorMsg(null)
+    setFieldErrors({})
+    setSuccess(false)
+  }
+
+  const handleCloseDrawer = () => {
+    resetFormState()
+    onClose()
+  }
+
+  useEffect(() => {
+    if (!isOpen) return
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleCloseDrawer()
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
+  })
+
   if (!isOpen) return null
 
   const procesarArchivoXml = async (file: File) => {
@@ -78,9 +113,18 @@ export function NuevaCompraDrawer({
       const texto = await file.text()
       const parsed = parseSunatInvoiceXml(texto)
 
+      if (parsed.tipoDocumento === 'CreditNote') {
+        setErrorMsg(
+          'El archivo XML corresponde a una Nota de Crédito. Utiliza Ventas/Devoluciones o registra manualmente el documento de proveedor.'
+        )
+        return
+      }
+
       setNumeroComprobante(parsed.numeroComprobante)
       if (parsed.fechaEmision) {
-        setNotas(`Importado desde XML SUNAT (${parsed.fechaEmision}) · Moneda: ${parsed.moneda}`)
+        setNotas(
+          `Importado desde XML SUNAT (${parsed.fechaEmision}) · Moneda: ${parsed.moneda} · Valor neto: ${parsed.subtotalNeto.toFixed(2)} + IGV: ${parsed.igv.toFixed(2)}`
+        )
       } else {
         setNotas(`Importado desde XML SUNAT · Moneda: ${parsed.moneda}`)
       }
@@ -253,8 +297,8 @@ export function NuevaCompraDrawer({
         setSuccess(true)
         router.refresh()
         setTimeout(() => {
-          onClose()
-        }, 1200)
+          handleCloseDrawer()
+        }, 900)
       }
     })
   }
@@ -277,7 +321,7 @@ export function NuevaCompraDrawer({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseDrawer}
               aria-label="Cerrar panel de compra"
               className="p-1.5 rounded-[6px] text-[#6B7A72] hover:text-[#16201C] hover:bg-[#FAFAF7]"
             >
@@ -639,7 +683,7 @@ export function NuevaCompraDrawer({
         <div className="pt-4 border-t border-[#E7E5DF] flex items-center justify-end gap-2 mt-6">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseDrawer}
             className="px-3 py-1.5 rounded-[6px] border border-[#E7E5DF] text-[13px] text-[#16201C] hover:bg-[#FAFAF7]"
           >
             Cancelar

@@ -30,6 +30,8 @@ export async function GET() {
 
   const negocioId = usuario.negocio_id
 
+  const TABLE_LIMIT = 10000
+
   const [
     { data: negocio },
     { data: almacenes },
@@ -41,11 +43,15 @@ export async function GET() {
     { data: clientes },
     { data: compras },
     { data: ventas },
+    { data: devoluciones },
+    { data: solicitudesTraslado },
     { data: movimientos },
   ] = await Promise.all([
     supabase
       .from('negocio')
-      .select('id, nombre, ruc, direccion, telefono, email')
+      .select(
+        'id, nombre, ruc, direccion, telefono, email, politica_reembolso_dias, exigir_empaque_sellado, permitir_devolucion_parcial, politica_reembolso_texto'
+      )
       .eq('id', negocioId)
       .maybeSingle(),
     supabase.from('almacen').select('*').eq('negocio_id', negocioId),
@@ -54,7 +60,8 @@ export async function GET() {
     supabase.from('productos').select('*').eq('negocio_id', negocioId),
     supabase
       .from('inventario')
-      .select('id, almacen_id, producto_id, stock_actual, updated_at'),
+      .select('id, almacen_id, producto_id, stock_actual, updated_at')
+      .eq('negocio_id', negocioId),
     supabase.from('proveedor').select('*').eq('negocio_id', negocioId),
     supabase.from('cliente').select('*').eq('negocio_id', negocioId),
     supabase
@@ -62,20 +69,39 @@ export async function GET() {
       .select('*, detalle_compra(*)')
       .eq('negocio_id', negocioId)
       .order('fecha_emision', { ascending: false })
-      .limit(1000),
+      .limit(TABLE_LIMIT),
     supabase
       .from('venta')
-      .select('*, detalle_venta(*)')
+      .select('*, detalle_venta(*), pago(*)')
       .eq('negocio_id', negocioId)
       .order('fecha_emision', { ascending: false })
-      .limit(1000),
+      .limit(TABLE_LIMIT),
+    supabase
+      .from('devolucion')
+      .select('*, detalle_devolucion(*)')
+      .eq('negocio_id', negocioId)
+      .order('created_at', { ascending: false })
+      .limit(TABLE_LIMIT),
+    supabase
+      .from('solicitud_traslado')
+      .select('*')
+      .eq('negocio_id', negocioId)
+      .order('created_at', { ascending: false })
+      .limit(TABLE_LIMIT),
     supabase
       .from('movimiento_inventario')
       .select('*, detalle_movimiento(*)')
       .eq('negocio_id', negocioId)
       .order('fecha', { ascending: false })
-      .limit(1500),
+      .limit(TABLE_LIMIT),
   ])
+
+  const truncatedTables: string[] = []
+  if ((compras?.length ?? 0) >= TABLE_LIMIT) truncatedTables.push('compras')
+  if ((ventas?.length ?? 0) >= TABLE_LIMIT) truncatedTables.push('ventas')
+  if ((devoluciones?.length ?? 0) >= TABLE_LIMIT) truncatedTables.push('devoluciones')
+  if ((solicitudesTraslado?.length ?? 0) >= TABLE_LIMIT) truncatedTables.push('solicitudes_traslado')
+  if ((movimientos?.length ?? 0) >= TABLE_LIMIT) truncatedTables.push('movimientos')
 
   const dataPayload = {
     negocio: negocio || null,
@@ -88,6 +114,8 @@ export async function GET() {
     clientes: clientes || [],
     compras: compras || [],
     ventas: ventas || [],
+    devoluciones: devoluciones || [],
+    solicitudes_traslado: solicitudesTraslado || [],
     movimientos: movimientos || [],
   }
 
@@ -100,6 +128,8 @@ export async function GET() {
     clientes: dataPayload.clientes.length,
     compras: dataPayload.compras.length,
     ventas: dataPayload.ventas.length,
+    devoluciones: dataPayload.devoluciones.length,
+    solicitudes_traslado: dataPayload.solicitudes_traslado.length,
     movimientos: dataPayload.movimientos.length,
   }
 
@@ -115,6 +145,7 @@ export async function GET() {
     negocio_id: negocioId,
     negocio_nombre: negocio?.nombre || 'Empresa Stockia',
     counts,
+    truncated_tables: truncatedTables,
     checksum_sha256: checksumSha256,
     data: dataPayload,
   }

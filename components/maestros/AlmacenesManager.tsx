@@ -88,13 +88,13 @@ export function AlmacenesManager({ almacenes }: Props) {
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <h3 className="font-bold text-[#16201C] text-[15px]">{alm.nombre}</h3>
-                  <span className="text-[11px] font-mono text-[#6B7A72]">
+                  <span className="text-[11px] font-sans text-[#6B7A72] tabular-nums">
                     Código: {alm.codigo || 'S/C'}
                   </span>
                 </div>
 
                 {alm.es_principal && (
-                  <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-[4px] bg-[#FAFAF7] text-[#16201C] border border-[#E7E5DF]">
+                  <span className="text-[11px] font-sans font-semibold px-2 py-0.5 rounded-[4px] bg-[#FAFAF7] text-[#16201C] border border-[#E7E5DF]">
                     Sede Matriz Principal
                   </span>
                 )}
@@ -116,7 +116,7 @@ export function AlmacenesManager({ almacenes }: Props) {
                 <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D32]" />
                 Operativo
               </span>
-              <span className="font-mono">ID: {alm.id.slice(0, 8)}</span>
+              <span className="font-sans tabular-nums">ID: {alm.id.slice(0, 8)}</span>
             </div>
           </div>
         ))}
@@ -213,7 +213,7 @@ export function AlmacenesManager({ almacenes }: Props) {
                     }}
                     placeholder="ALM-02"
                     aria-invalid={!!fieldErrors.codigo}
-                    className={`w-full rounded-[6px] border px-3 py-1.5 text-[13px] text-[#16201C] font-mono focus:outline-none ${
+                    className={`w-full rounded-[6px] border px-3 py-1.5 text-[13px] text-[#16201C] font-sans focus:outline-none ${
                       fieldErrors.codigo
                         ? 'border-[#C93B3B] focus:border-[#C93B3B] focus:ring-1 focus:ring-[#C93B3B]'
                         : 'border-[#E7E5DF] focus:border-[#16201C]'

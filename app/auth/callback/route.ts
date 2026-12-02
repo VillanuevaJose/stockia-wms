@@ -39,30 +39,21 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(`${origin}/login?error=desactivado`)
     }
 
-    // Si el usuario fue invitado o aún no ha configurado su contraseña personal,
-    // se le deriva OBLIGATORIAMENTE al apartado exclusivo para configurar su cuenta
     const isInvite =
       type === 'invite' ||
       type === 'recovery' ||
       next === '/completar-invitacion' ||
-      !authUser.user_metadata?.password_set
+      authUser.user_metadata?.password_set === false
 
     if (isInvite) {
       return NextResponse.redirect(`${origin}/completar-invitacion`)
     }
 
-    // Si viene un parámetro next seguro
     if (next && next.startsWith('/') && !next.startsWith('//')) {
       return NextResponse.redirect(`${origin}${next}`)
     }
 
-    const targetPath =
-      perfil?.rol === 'vendedor'
-        ? '/vendedor'
-        : perfil?.rol === 'almacenero'
-        ? '/almacenero'
-        : '/admin'
-
+    const targetPath = perfil?.rol === 'vendedor' ? '/vendedor' : '/admin'
     return NextResponse.redirect(`${origin}${targetPath}`)
   }
 

@@ -44,7 +44,20 @@ export function ProductoDrawer({
 }: ProductoDrawerProps) {
   const isEditing = Boolean(productoEditar)
   const [scannerOpen, setScannerOpen] = useState(false)
-  const barcodeInputRef = useRef<HTMLInputElement>(null)
+
+  const [sku, setSku] = useState(productoEditar?.sku || '')
+  const [codigoBarras, setCodigoBarras] = useState(productoEditar?.codigo_barras || '')
+  const [nombre, setNombre] = useState(productoEditar?.nombre || '')
+  const [descripcion, setDescripcion] = useState(productoEditar?.descripcion || '')
+  const [categoriaId, setCategoriaId] = useState(productoEditar?.categoria_id || '')
+  const [unidadId, setUnidadId] = useState(productoEditar?.unidad_medida_id || '')
+  const [costo, setCosto] = useState(String(productoEditar?.costo ?? 0))
+  const [precioVenta, setPrecioVenta] = useState(
+    String(productoEditar?.precio_venta ?? productoEditar?.precio_soles ?? 0)
+  )
+  const [stockMinimo, setStockMinimo] = useState(String(productoEditar?.stock_minimo ?? 5))
+  const [almacenId, setAlmacenId] = useState('')
+  const [stockInicial, setStockInicial] = useState('0')
 
   const action = isEditing ? editarProducto : agregarProducto
   const [state, formAction, isPending] = useActionState<FormState | null, FormData>(action, null)
@@ -79,12 +92,17 @@ export function ProductoDrawer({
         aria-hidden="true"
       />
 
-      {/* Panel lateral deslizable (sin tarjetas decorativas ni iconos dentro de círculos) */}
-      <div className="relative w-full max-w-lg bg-white z-10 flex flex-col h-full border-l border-[#E7E5DF] text-[#16201C]">
+      {/* Panel lateral deslizable */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="producto-drawer-title"
+        className="relative w-full max-w-lg bg-white z-10 flex flex-col h-full border-l border-[#E7E5DF] text-[#16201C]"
+      >
         {/* Cabecera del Drawer */}
         <div className="p-4 border-b border-[#E7E5DF] flex items-baseline justify-between bg-[#FAFAF7]">
           <div>
-            <h2 className="text-lg font-bold text-[#16201C] tracking-[-0.02em] leading-[1.15]">
+            <h2 id="producto-drawer-title" className="text-lg font-bold text-[#16201C] tracking-[-0.02em] leading-[1.15]">
               {isEditing ? `Editar: ${productoEditar?.nombre}` : 'Nuevo Registro de Producto'}
             </h2>
             <p className="text-[12px] text-[#6B7A72] font-medium mt-0.5">
@@ -115,16 +133,18 @@ export function ProductoDrawer({
           {/* Fila: SKU y Código de Barras */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-sku" className="block text-xs font-semibold text-[#16201C] mb-1">
                 Código SKU <span className="text-[#C93B3B]">*</span>
               </label>
               <input
+                id="prod-sku"
                 type="text"
                 name="sku"
                 required
-                defaultValue={productoEditar?.sku || ''}
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
                 placeholder="ej. HER-001"
-                className="w-full px-2.5 py-1.5 text-xs font-mono uppercase bg-white border border-[#E7E5DF] rounded-[6px] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] focus:outline-none"
+                className="w-full px-2.5 py-1.5 text-xs font-sans uppercase bg-white border border-[#E7E5DF] rounded-[6px] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] focus:outline-none tabular-nums"
               />
               <p className="text-[11px] text-[#6B7A72] mt-0.5">Identificador único de almacén</p>
               {state?.fieldErrors?.sku && (
@@ -133,18 +153,19 @@ export function ProductoDrawer({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-ean" className="block text-xs font-semibold text-[#16201C] mb-1">
                 Código de Barras (EAN/UPC)
               </label>
               <div className="flex gap-1.5">
                 <input
+                  id="prod-ean"
                   type="text"
                   name="codigo_barras"
-                  ref={barcodeInputRef}
-                  defaultValue={productoEditar?.codigo_barras || ''}
+                  value={codigoBarras}
+                  onChange={(e) => setCodigoBarras(e.target.value)}
                   placeholder="7751234000018"
                   aria-invalid={!!state?.fieldErrors?.codigo_barras}
-                  className={`flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono bg-white border rounded-[6px] focus:outline-none ${
+                  className={`flex-1 min-w-0 px-2.5 py-1.5 text-xs font-sans bg-white border rounded-[6px] focus:outline-none tabular-nums ${
                     state?.fieldErrors?.codigo_barras
                       ? 'border-[#C93B3B] focus:border-[#C93B3B] focus:ring-1 focus:ring-[#C93B3B]'
                       : 'border-[#E7E5DF] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D]'
@@ -154,6 +175,7 @@ export function ProductoDrawer({
                   type="button"
                   onClick={() => setScannerOpen(true)}
                   title="Escanear con cámara"
+                  aria-label="Escanear código de barras con cámara"
                   className="shrink-0 px-2 py-1.5 rounded-[6px] border border-[#E7E5DF] bg-white hover:bg-[#F4F3EF] text-[#6B7A72] hover:text-[#16201C] transition-colors cursor-pointer"
                 >
                   <ScanBarcode size={16} />
@@ -168,14 +190,16 @@ export function ProductoDrawer({
 
           {/* Nombre Comercial */}
           <div>
-            <label className="block text-xs font-semibold text-[#16201C] mb-1">
+            <label htmlFor="prod-nombre" className="block text-xs font-semibold text-[#16201C] mb-1">
               Nombre Comercial <span className="text-[#C93B3B]">*</span>
             </label>
             <input
+              id="prod-nombre"
               type="text"
               name="nombre"
               required
-              defaultValue={productoEditar?.nombre || ''}
+              value={nombre}
+              onChange={(e) => setNombre(e.target.value)}
               placeholder="Martillo de uña curva 16oz mango fibra"
               className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E7E5DF] rounded-[6px] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] focus:outline-none"
             />
@@ -186,13 +210,15 @@ export function ProductoDrawer({
 
           {/* Descripción */}
           <div>
-            <label className="block text-xs font-semibold text-[#16201C] mb-1">
+            <label htmlFor="prod-descripcion" className="block text-xs font-semibold text-[#16201C] mb-1">
               Descripción y Especificaciones
             </label>
             <textarea
+              id="prod-descripcion"
               name="descripcion"
               rows={2}
-              defaultValue={productoEditar?.descripcion || ''}
+              value={descripcion}
+              onChange={(e) => setDescripcion(e.target.value)}
               placeholder="Detalles técnicos, materiales o especificaciones..."
               className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E7E5DF] rounded-[6px] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] focus:outline-none"
             />
@@ -202,12 +228,14 @@ export function ProductoDrawer({
           {/* Categoría y Unidad */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-categoria" className="block text-xs font-semibold text-[#16201C] mb-1">
                 Categoría
               </label>
               <select
+                id="prod-categoria"
                 name="categoria_id"
-                defaultValue={productoEditar?.categoria_id || ''}
+                value={categoriaId}
+                onChange={(e) => setCategoriaId(e.target.value)}
                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E7E5DF] rounded-[6px] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] focus:outline-none"
               >
                 <option value="">-- Sin categoría --</option>
@@ -220,12 +248,14 @@ export function ProductoDrawer({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-unidad" className="block text-xs font-semibold text-[#16201C] mb-1">
                 Unidad de Medida
               </label>
               <select
+                id="prod-unidad"
                 name="unidad_medida_id"
-                defaultValue={productoEditar?.unidad_medida_id || ''}
+                value={unidadId}
+                onChange={(e) => setUnidadId(e.target.value)}
                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E7E5DF] rounded-[6px] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] focus:outline-none"
               >
                 <option value="">-- Unidad estándar --</option>
@@ -241,18 +271,20 @@ export function ProductoDrawer({
           {/* Parámetros Financieros y Umbral */}
           <div className="grid grid-cols-3 gap-3 p-3 bg-[#FAFAF7] border border-[#E7E5DF] rounded-[6px]">
             <div>
-              <label className="block text-[11px] font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-costo" className="block text-[11px] font-semibold text-[#16201C] mb-1">
                 Costo (S/) *
               </label>
               <input
+                id="prod-costo"
                 type="number"
                 step="0.01"
                 min="0"
                 name="costo"
                 required
-                defaultValue={productoEditar?.costo ?? 0}
+                value={costo}
+                onChange={(e) => setCosto(e.target.value)}
                 aria-invalid={!!state?.fieldErrors?.costo}
-                className={`w-full px-2 py-1 text-xs font-mono text-right bg-white border rounded-[4px] focus:outline-none tabular-nums ${
+                className={`w-full px-2 py-1 text-xs font-sans text-right bg-white border rounded-[4px] focus:outline-none tabular-nums ${
                   state?.fieldErrors?.costo
                     ? 'border-[#C93B3B] focus:border-[#C93B3B]'
                     : 'border-[#E7E5DF] focus:border-[#16201C]'
@@ -267,18 +299,20 @@ export function ProductoDrawer({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-precio" className="block text-[11px] font-semibold text-[#16201C] mb-1">
                 Precio (S/) *
               </label>
               <input
+                id="prod-precio"
                 type="number"
                 step="0.01"
                 min="0.01"
                 name="precio_venta"
                 required
-                defaultValue={productoEditar?.precio_venta ?? productoEditar?.precio_soles ?? 0}
+                value={precioVenta}
+                onChange={(e) => setPrecioVenta(e.target.value)}
                 aria-invalid={!!state?.fieldErrors?.precio_venta}
-                className={`w-full px-2 py-1 text-xs font-mono text-right bg-white border rounded-[4px] focus:outline-none tabular-nums font-semibold ${
+                className={`w-full px-2 py-1 text-xs font-sans text-right bg-white border rounded-[4px] focus:outline-none tabular-nums font-semibold ${
                   state?.fieldErrors?.precio_venta
                     ? 'border-[#C93B3B] focus:border-[#C93B3B]'
                     : 'border-[#E7E5DF] focus:border-[#16201C]'
@@ -293,18 +327,20 @@ export function ProductoDrawer({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#16201C] mb-1">
+              <label htmlFor="prod-minimo" className="block text-[11px] font-semibold text-[#16201C] mb-1">
                 Stock Mín. *
               </label>
               <input
+                id="prod-minimo"
                 type="number"
                 step="1"
                 min="0"
                 name="stock_minimo"
                 required
-                defaultValue={productoEditar?.stock_minimo ?? 5}
+                value={stockMinimo}
+                onChange={(e) => setStockMinimo(e.target.value)}
                 aria-invalid={!!state?.fieldErrors?.stock_minimo}
-                className={`w-full px-2 py-1 text-xs font-mono text-right bg-white border rounded-[4px] focus:outline-none tabular-nums ${
+                className={`w-full px-2 py-1 text-xs font-sans text-right bg-white border rounded-[4px] focus:outline-none tabular-nums ${
                   state?.fieldErrors?.stock_minimo
                     ? 'border-[#C93B3B] focus:border-[#C93B3B]'
                     : 'border-[#E7E5DF] focus:border-[#16201C]'
@@ -324,7 +360,7 @@ export function ProductoDrawer({
             <div className="p-3 rounded-[6px] bg-[#FAFAF7] border border-[#E7E5DF] text-xs space-y-1">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-[#16201C]">Stock físico actual:</span>
-                <span className="font-mono font-bold text-[#16201C] text-sm tabular-nums">
+                <span className="font-sans font-bold text-[#16201C] text-sm tabular-nums">
                   {productoEditar?.stock} {productoEditar?.unidad_medida?.codigo || 'und'}
                 </span>
               </div>
@@ -340,9 +376,12 @@ export function ProductoDrawer({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-[#16201C] mb-1 font-medium">Sede / Almacén Destino</label>
+                  <label htmlFor="prod-almacen" className="block text-[11px] text-[#16201C] mb-1 font-medium">Sede / Almacén Destino</label>
                   <select
+                    id="prod-almacen"
                     name="almacen_id"
+                    value={almacenId}
+                    onChange={(e) => setAlmacenId(e.target.value)}
                     className="w-full px-2 py-1 text-xs bg-white border border-[#E7E5DF] rounded-[4px] focus:border-[#16201C] focus:outline-none"
                   >
                     <option value="">-- Sin asignar a sede aún --</option>
@@ -355,14 +394,16 @@ export function ProductoDrawer({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-[#16201C] mb-1 font-medium">Stock Inicial en Sede</label>
+                  <label htmlFor="prod-stock-inicial" className="block text-[11px] text-[#16201C] mb-1 font-medium">Stock Inicial en Sede</label>
                   <input
+                    id="prod-stock-inicial"
                     type="number"
                     step="1"
                     min="0"
                     name="stock_inicial"
-                    defaultValue={0}
-                    className="w-full px-2 py-1 text-xs font-mono text-right bg-white border border-[#E7E5DF] rounded-[4px] focus:border-[#16201C] focus:outline-none tabular-nums"
+                    value={stockInicial}
+                    onChange={(e) => setStockInicial(e.target.value)}
+                    className="w-full px-2 py-1 text-xs font-sans text-right bg-white border border-[#E7E5DF] rounded-[4px] focus:border-[#16201C] focus:outline-none tabular-nums"
                   />
                 </div>
               </div>
@@ -397,15 +438,7 @@ export function ProductoDrawer({
           isOpen={scannerOpen}
           onClose={() => setScannerOpen(false)}
           onScan={(code) => {
-            if (barcodeInputRef.current) {
-              // Usar nativeInputValueSetter para que React detecte el cambio
-              const nativeSetter = Object.getOwnPropertyDescriptor(
-                HTMLInputElement.prototype,
-                'value'
-              )?.set
-              nativeSetter?.call(barcodeInputRef.current, code)
-              barcodeInputRef.current.dispatchEvent(new Event('input', { bubbles: true }))
-            }
+            setCodigoBarras(code)
           }}
         />
       </div>

@@ -38,14 +38,15 @@ const RESERVED_SYSTEM_COMBOS = new Set([
 
 export function formatKeyEventToCombo(e: KeyboardEvent): string | null {
   const key = e.key
-  if (['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return null
+  if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(key)) return null
+  if (e.getModifierState?.('AltGraph')) return null
+  // Exigir Ctrl/Cmd o Alt para no capturar escritura normal ni Shift+letra
+  if (!(e.ctrlKey || e.metaKey || e.altKey)) return null
 
   const parts: string[] = []
   if (e.ctrlKey || e.metaKey) parts.push('Ctrl')
   if (e.altKey) parts.push('Alt')
   if (e.shiftKey) parts.push('Shift')
-
-  if (parts.length === 0) return null
 
   const normalizedKey = key.length === 1 ? key.toUpperCase() : key
   parts.push(normalizedKey)

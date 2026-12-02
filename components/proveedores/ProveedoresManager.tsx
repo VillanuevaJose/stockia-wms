@@ -284,7 +284,7 @@ export function ProveedoresManager({ proveedores }: Props) {
       {/* Indicadores Top */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-3.5 bg-white rounded-[6px] border border-[#E7E5DF]">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-[#6B7A72] block">
+          <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-[#6B7A72] block">
             Directorio Total
           </span>
           <span className="text-[20px] font-bold text-[#16201C] tabular-nums mt-0.5 block">
@@ -292,7 +292,7 @@ export function ProveedoresManager({ proveedores }: Props) {
           </span>
         </div>
         <div className="p-3.5 bg-white rounded-[6px] border border-[#E7E5DF]">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-[#6B7A72] block">
+          <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-[#6B7A72] block">
             Habilitados para Órdenes
           </span>
           <span className="text-[20px] font-bold text-[#2E7D32] tabular-nums mt-0.5 block">
@@ -300,7 +300,7 @@ export function ProveedoresManager({ proveedores }: Props) {
           </span>
         </div>
         <div className="p-3.5 bg-white rounded-[6px] border border-[#E7E5DF]">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-[#6B7A72] block">
+          <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-[#6B7A72] block">
             Con RUC Formal Registrado
           </span>
           <span className="text-[20px] font-bold text-[#16201C] tabular-nums mt-0.5 block">
@@ -401,7 +401,7 @@ export function ProveedoresManager({ proveedores }: Props) {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="border-b border-[#E7E5DF] bg-[#FAFAF7] text-[11px] font-mono text-[#6B7A72] uppercase tracking-wider">
+                <tr className="border-b border-[#E7E5DF] bg-[#FAFAF7] text-[11px] font-sans font-semibold text-[#6B7A72] uppercase tracking-wider">
                   <th className="py-2.5 px-3.5">Razón Social / Empresa</th>
                   <th className="py-2.5 px-3.5">RUC</th>
                   <th className="py-2.5 px-3.5">Contacto Principal</th>
@@ -417,7 +417,7 @@ export function ProveedoresManager({ proveedores }: Props) {
                     <td className="py-3 px-3.5">
                       <div className="font-semibold text-[#16201C]">{item.razon_social}</div>
                     </td>
-                    <td className="py-3 px-3.5 font-mono text-[12px] tabular-nums text-[#16201C]">
+                    <td className="py-3 px-3.5 font-sans text-[12px] tabular-nums text-[#16201C]">
                       {item.ruc ? item.ruc : <span className="text-[#6B7A72] italic">Sin RUC</span>}
                     </td>
                     <td className="py-3 px-3.5 text-[#16201C]">
@@ -430,7 +430,7 @@ export function ProveedoresManager({ proveedores }: Props) {
                     <td className="py-3 px-3.5">
                       <div className="space-y-0.5 text-[12px]">
                         {item.telefono && (
-                          <div className="flex items-center gap-1 text-[#16201C] font-mono">
+                          <div className="flex items-center gap-1 text-[#16201C] font-sans tabular-nums">
                             <Phone size={11} className="text-[#6B7A72]" />
                             <span>{item.telefono}</span>
                           </div>
@@ -451,7 +451,7 @@ export function ProveedoresManager({ proveedores }: Props) {
                     </td>
                     <td className="py-3 px-3.5 text-center">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-[4px] text-[11px] font-mono font-medium ${
+                        className={`inline-flex items-center px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium ${
                           item.activo
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                             : 'bg-zinc-100 text-zinc-600 border border-zinc-200'
@@ -558,7 +558,7 @@ export function ProveedoresManager({ proveedores }: Props) {
                   onBlur={handleRucBlur}
                   aria-invalid={!!fieldErrors.ruc}
                   placeholder="20123456789"
-                  className={`w-full px-3 py-1.5 rounded-[6px] bg-white border text-[13px] font-mono tabular-nums text-[#16201C] focus:outline-none ${
+                  className={`w-full px-3 py-1.5 rounded-[6px] bg-white border text-[13px] font-sans tabular-nums text-[#16201C] focus:outline-none ${
                     fieldErrors.ruc
                       ? 'border-[#C93B3B] focus:border-[#C93B3B] focus:ring-1 focus:ring-[#C93B3B]'
                       : 'border-[#E7E5DF] focus:border-[#16201C]'
@@ -597,7 +597,7 @@ export function ProveedoresManager({ proveedores }: Props) {
                     onBlur={handleTelefonoBlur}
                     aria-invalid={!!fieldErrors.telefono}
                     placeholder="999888777"
-                    className={`w-full px-3 py-1.5 rounded-[6px] bg-white border text-[13px] font-mono text-[#16201C] focus:outline-none ${
+                    className={`w-full px-3 py-1.5 rounded-[6px] bg-white border text-[13px] font-sans tabular-nums text-[#16201C] focus:outline-none ${
                       fieldErrors.telefono
                         ? 'border-[#C93B3B] focus:border-[#C93B3B] focus:ring-1 focus:ring-[#C93B3B]'
                         : 'border-[#E7E5DF] focus:border-[#16201C]'

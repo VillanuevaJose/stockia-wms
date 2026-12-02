@@ -209,7 +209,7 @@ export function CulqiCheckoutModal({
         {/* Encabezado y botón de cierre */}
         <div className="flex items-start justify-between pb-4 border-b border-[#E7E5DF]">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-[#E7E5DF]/70 text-[#6B7A72] text-[10px] font-semibold tracking-wider uppercase mb-1.5 font-mono">
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-[#E7E5DF]/70 text-[#6B7A72] text-[10px] font-semibold tracking-wider uppercase mb-1.5 font-sans">
               <Lock size={10} className="text-[#6B7A72]" />
               <span>Culqi Checkout · Sandbox</span>
             </div>
@@ -309,7 +309,7 @@ export function CulqiCheckoutModal({
                 value={numeroTarjeta}
                 onChange={(e) => setNumeroTarjeta(formatCardNumber(e.target.value))}
                 placeholder="4111 1111 1111 1111"
-                className="w-full rounded-[6px] border border-[#E7E5DF] bg-white pl-9 pr-3 py-2 text-[13px] text-[#16201C] font-mono tracking-wider placeholder:text-[#6B7A72]/60 focus:outline-none focus:ring-1 focus:ring-[#E8A33D] focus:border-[#E8A33D] disabled:bg-[#FAFAF7]"
+                className="w-full rounded-[6px] border border-[#E7E5DF] bg-white pl-9 pr-3 py-2 text-[13px] text-[#16201C] font-sans tabular-nums tracking-wider placeholder:text-[#6B7A72]/60 focus:outline-none focus:ring-1 focus:ring-[#E8A33D] focus:border-[#E8A33D] disabled:bg-[#FAFAF7]"
               />
             </div>
           </div>
@@ -347,7 +347,7 @@ export function CulqiCheckoutModal({
                 value={vencimiento}
                 onChange={(e) => setVencimiento(formatExpiry(e.target.value))}
                 placeholder="12/28"
-                className="w-full rounded-[6px] border border-[#E7E5DF] bg-white px-3 py-2 text-[13px] text-[#16201C] font-mono placeholder:text-[#6B7A72]/60 focus:outline-none focus:ring-1 focus:ring-[#E8A33D] focus:border-[#E8A33D] disabled:bg-[#FAFAF7]"
+                className="w-full rounded-[6px] border border-[#E7E5DF] bg-white px-3 py-2 text-[13px] text-[#16201C] font-sans tabular-nums placeholder:text-[#6B7A72]/60 focus:outline-none focus:ring-1 focus:ring-[#E8A33D] focus:border-[#E8A33D] disabled:bg-[#FAFAF7]"
               />
             </div>
             <div>
@@ -364,7 +364,7 @@ export function CulqiCheckoutModal({
                 value={cvv}
                 onChange={(e) => setCvv(formatCvv(e.target.value))}
                 placeholder="123"
-                className="w-full rounded-[6px] border border-[#E7E5DF] bg-white px-3 py-2 text-[13px] text-[#16201C] font-mono tracking-widest placeholder:text-[#6B7A72]/60 focus:outline-none focus:ring-1 focus:ring-[#E8A33D] focus:border-[#E8A33D] disabled:bg-[#FAFAF7]"
+                className="w-full rounded-[6px] border border-[#E7E5DF] bg-white px-3 py-2 text-[13px] text-[#16201C] font-sans tabular-nums tracking-widest placeholder:text-[#6B7A72]/60 focus:outline-none focus:ring-1 focus:ring-[#E8A33D] focus:border-[#E8A33D] disabled:bg-[#FAFAF7]"
               />
             </div>
           </div>

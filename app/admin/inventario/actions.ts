@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { createClient } from '../../../lib/supabase/server'
 import { createAdminClient } from '../../../lib/supabase/admin'
 import { invalidateFastCache } from '../../../lib/cache/fast-cache'
+import { requireRoleProfile } from '../../../lib/auth'
 import type { ConteoCiegoDetalleItem, SesionConteoCiego } from '../../../lib/queries/operaciones'
 
 const conteoCiegoItemSchema = z.object({
@@ -24,7 +25,7 @@ const ajusteItemSchema = z.object({
   sku: z.string().optional(),
   almacen_id: z.string().uuid().optional().nullable(),
   stock_sistema: z.number().optional(),
-  cantidad_contada: z.number().optional(),
+  cantidad_contada: z.number().min(0).optional(),
   diferencia: z.number().refine((n) => n !== 0, 'La diferencia no puede ser cero'),
   costo_unitario: z.number().min(0).default(0),
 })
@@ -58,13 +59,15 @@ export type ConteoResult = {
   totalSobranteSoles?: number
 }
 
-function invalidarCachesInventario() {
-  invalidateFastCache('inventario-fisico')
-  invalidateFastCache('sesiones-conteo-ciego')
-  invalidateFastCache('dashboard-data')
-  invalidateFastCache('reabastecimiento-rop')
-  invalidateFastCache('kardex-sunat')
-  invalidateFastCache('auditoria-list')
+function invalidarCachesInventario(negocioId: string) {
+  invalidateFastCache('inventario-fisico', negocioId)
+  invalidateFastCache('sesiones-conteo-ciego', negocioId)
+  invalidateFastCache('dashboard-data', negocioId)
+  invalidateFastCache('reabastecimiento-rop', negocioId)
+  invalidateFastCache('kardex-sunat', negocioId)
+  invalidateFastCache('auditoria-list', negocioId)
+  invalidateFastCache('movimientos', negocioId)
+  invalidateFastCache('anomalias-operativas', negocioId)
 
   revalidatePath('/admin/inventario')
   revalidatePath('/admin/movimientos')
@@ -73,11 +76,6 @@ function invalidarCachesInventario() {
   revalidatePath('/admin')
 }
 
-/**
- * Procesa un conteo ciego en servidor sin haber expuesto los saldos teóricos al operario.
- * - Si el rol es `almacenero`, guarda la sesión en estado PENDIENTE sin revelar diferencias.
- * - Si el rol es `admin`, calcula y retorna el cuadro de conciliación para revisión y firma.
- */
 export async function procesarConteoCiegoAction(
   rawInput: z.infer<typeof enviarConteoCiegoSchema>
 ): Promise<ConciliacionConteoResult> {
@@ -86,27 +84,14 @@ export async function procesarConteoCiegoAction(
     return { success: false, error: parsed.error.issues[0]?.message || 'Datos de conteo inválidos.' }
   }
 
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) return { success: false, error: 'Sesión no iniciada.' }
-
-  const { data: usuario } = await supabase
-    .from('usuarios')
-    .select('negocio_id, rol, nombre_completo')
-    .eq('id', user.id)
-    .single()
-
-  if (!usuario?.negocio_id) return { success: false, error: 'Usuario sin negocio asignado.' }
-  if (usuario.rol === 'vendedor') {
+  const auth = await requireRoleProfile(['admin', 'almacenero'])
+  if (!auth.ok) {
     return { success: false, error: 'Los vendedores no tienen acceso a auditorías de inventario.' }
   }
 
-  const negocio_id = usuario.negocio_id
+  const supabase = await createClient()
+  const negocio_id = auth.profile.negocio_id
 
-  // Resolver almacén objetivo
   let almacenId = parsed.data.almacen_id || null
   let almacenNombre = 'Almacén Principal'
 
@@ -134,22 +119,28 @@ export async function procesarConteoCiegoAction(
     }
   }
 
-  const productIds = [...new Set(parsed.data.conteos.map((c) => c.producto_id))]
+  if (!almacenId) {
+    return { success: false, error: 'No se encontró una sede activa para auditar.' }
+  }
 
-  // Consultar productos y saldos reales en servidor (RLS multi-tenant activo)
+  // Deduplicar productos contados quedándonos con el último registro enviado por producto
+  const conteosDedup = new Map<string, number>()
+  for (const c of parsed.data.conteos) {
+    conteosDedup.set(c.producto_id, c.cantidad_contada)
+  }
+  const productIds = Array.from(conteosDedup.keys())
+
   const [{ data: productos }, { data: inventarioRows }] = await Promise.all([
     supabase
       .from('productos')
-      .select('id, sku, nombre, costo, precio_soles, stock')
+      .select('id, sku, nombre, costo, precio_soles')
       .eq('negocio_id', negocio_id)
       .in('id', productIds),
-    almacenId
-      ? supabase
-          .from('inventario')
-          .select('producto_id, stock_actual')
-          .eq('almacen_id', almacenId)
-          .in('producto_id', productIds)
-      : Promise.resolve({ data: [] as { producto_id: string; stock_actual: number }[] }),
+    supabase
+      .from('inventario')
+      .select('producto_id, stock_actual')
+      .eq('almacen_id', almacenId)
+      .in('producto_id', productIds),
   ])
 
   const mapaProd = new Map((productos || []).map((p) => [p.id, p]))
@@ -159,27 +150,26 @@ export async function procesarConteoCiegoAction(
   let sobranteSoles = 0
   const detalles: ConteoCiegoDetalleItem[] = []
 
-  for (const item of parsed.data.conteos) {
-    const prod = mapaProd.get(item.producto_id)
+  for (const [productoId, cantidadContada] of conteosDedup.entries()) {
+    const prod = mapaProd.get(productoId)
     if (!prod) continue
 
-    const stockSistema = mapaInv.has(item.producto_id)
-      ? mapaInv.get(item.producto_id)!
-      : Number(prod.stock) || 0
-    const costo = Number(prod.costo) > 0 ? Number(prod.costo) : Number(prod.precio_soles) || 0
-    const diferencia = Math.round((item.cantidad_contada - stockSistema) * 100) / 100
+    // En conteo por sede, si no existe fila previa en inventario para esa sede, su stock teórico en esa sede es 0
+    const stockSistema = mapaInv.get(productoId) ?? 0
+    const costo = Math.max(0, Number(prod.costo) || 0)
+    const diferencia = Math.round((cantidadContada - stockSistema) * 100) / 100
     const impactoSoles = Math.round(diferencia * costo * 100) / 100
 
     if (diferencia < 0) faltanteSoles += Math.abs(impactoSoles)
     else if (diferencia > 0) sobranteSoles += impactoSoles
 
     detalles.push({
-      producto_id: item.producto_id,
+      producto_id: productoId,
       sku: prod.sku || 'S/N',
       producto_nombre: prod.nombre,
       almacen_id: almacenId,
       stock_sistema: stockSistema,
-      cantidad_contada: item.cantidad_contada,
+      cantidad_contada: cantidadContada,
       diferencia,
       costo_unitario: costo,
       impacto_soles: impactoSoles,
@@ -191,9 +181,7 @@ export async function procesarConteoCiegoAction(
   const totalConDiferencia = detalles.filter((d) => d.diferencia !== 0).length
   const sesionId = crypto.randomUUID()
 
-  // Si es almacenero, guardamos la sesión ciega como PENDIENTE para aprobación gerencial
-  // sin exponer los saldos del sistema al operario.
-  if (usuario.rol !== 'admin') {
+  if (auth.profile.rol !== 'admin') {
     const adminClient = createAdminClient()
     const payloadSesion: SesionConteoCiego = {
       sesion_id: sesionId,
@@ -201,7 +189,7 @@ export async function procesarConteoCiegoAction(
       motivo: parsed.data.motivo_general,
       almacen_id: almacenId,
       almacen_nombre: almacenNombre,
-      operario_nombre: usuario.nombre_completo || user.email || 'Almacenero',
+      operario_nombre: auth.profile.nombre_completo,
       fecha_envio: new Date().toISOString(),
       total_contados: detalles.length,
       total_con_diferencia: totalConDiferencia,
@@ -212,18 +200,18 @@ export async function procesarConteoCiegoAction(
 
     const { error: auditErr } = await adminClient.from('auditoria').insert({
       negocio_id,
-      usuario_id: user.id,
+      usuario_id: auth.profile.id,
       tabla: 'conteo_ciego',
       registro_id: sesionId,
       accion: 'CONTEO_CIEGO_PENDIENTE',
-      datos_nuevos: payloadSesion,
+      datos_nuevos: JSON.parse(JSON.stringify(payloadSesion)),
     })
 
     if (auditErr) {
       return { success: false, error: 'No se pudo registrar la sesión de conteo ciego.' }
     }
 
-    invalidarCachesInventario()
+    invalidarCachesInventario(negocio_id)
 
     return {
       success: true,
@@ -233,7 +221,6 @@ export async function procesarConteoCiegoAction(
     }
   }
 
-  // Si es admin, devolvemos el cuadro completo de conciliación para revisión antes de asentar
   return {
     success: true,
     requiere_aprobacion_admin: false,
@@ -254,37 +241,46 @@ export async function aplicarConteoFisicoAction(
     return { success: false, error: parsed.error.issues[0]?.message || 'Datos de conteo inválidos' }
   }
 
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) {
-    return { success: false, error: 'Sesión no iniciada.' }
-  }
-
-  const { data: usuario } = await supabase
-    .from('usuarios')
-    .select('negocio_id, rol, nombre_completo')
-    .eq('id', user.id)
-    .single()
-
-  if (!usuario?.negocio_id) {
-    return { success: false, error: 'Usuario sin negocio asignado.' }
-  }
-
-  if (usuario.rol !== 'admin') {
+  const auth = await requireRoleProfile(['admin'])
+  if (!auth.ok) {
     return {
       success: false,
       error: 'Solo un administrador puede aprobar diferencias y asentar ajustes en Kardex.',
     }
   }
 
-  const negocio_id = usuario.negocio_id
+  const supabase = await createClient()
+  const adminClient = createAdminClient()
+  const negocio_id = auth.profile.negocio_id
+  const sesionId = parsed.data.sesion_id || crypto.randomUUID()
 
-  // Obtener almacén por defecto si no se especificó
-  let defaultAlmacenId = parsed.data.almacen_id || null
-  let almacenNombre = 'Almacén Principal'
+  // Idempotencia: si viene una sesión existente, verificar que no esté ya APROBADO o RECHAZADO
+  let sesionPendiente: SesionConteoCiego | null = null
+  if (parsed.data.sesion_id) {
+    const { data: eventosPrevios } = await adminClient
+      .from('auditoria')
+      .select('accion, datos_nuevos')
+      .eq('negocio_id', negocio_id)
+      .eq('tabla', 'conteo_ciego')
+      .eq('registro_id', parsed.data.sesion_id)
+      .order('created_at', { ascending: false })
+      .limit(5)
+
+    if (eventosPrevios && eventosPrevios.length > 0) {
+      const ultimoEstado = eventosPrevios[0].accion
+      if (ultimoEstado === 'CONTEO_CIEGO_APROBADO') {
+        return { success: false, error: 'Esta sesión de conteo ciego ya fue aprobada anteriormente.' }
+      }
+      if (ultimoEstado === 'CONTEO_CIEGO_RECHAZADO') {
+        return { success: false, error: 'Esta sesión de conteo ciego ya fue rechazada.' }
+      }
+      sesionPendiente = eventosPrevios[0].datos_nuevos as unknown as SesionConteoCiego
+    }
+  }
+
+  // Resolver y validar almacén principal por defecto
+  let defaultAlmacenId = sesionPendiente?.almacen_id || parsed.data.almacen_id || null
+  let almacenNombre = sesionPendiente?.almacen_nombre || 'Almacén Principal'
 
   if (defaultAlmacenId) {
     const { data: alm } = await supabase
@@ -293,7 +289,8 @@ export async function aplicarConteoFisicoAction(
       .eq('id', defaultAlmacenId)
       .eq('negocio_id', negocio_id)
       .maybeSingle()
-    if (alm) almacenNombre = alm.nombre
+    if (!alm) return { success: false, error: 'Almacén de sesión inválido para tu empresa.' }
+    almacenNombre = alm.nombre
   } else {
     const { data: alm } = await supabase
       .from('almacen')
@@ -311,104 +308,159 @@ export async function aplicarConteoFisicoAction(
     return { success: false, error: 'No se encontró un almacén activo para registrar los ajustes.' }
   }
 
+  // Fuente de verdad en servidor: usar detalles guardados en sesión pendiente si existe, o items validados
+  const itemsFuente =
+    sesionPendiente?.detalles && sesionPendiente.detalles.length > 0
+      ? sesionPendiente.detalles.filter((d) => d.diferencia !== 0)
+      : parsed.data.ajustes
+
+  const productIds = Array.from(new Set(itemsFuente.map((i) => i.producto_id)))
+  const almacenIds = Array.from(
+    new Set(itemsFuente.map((i) => i.almacen_id || defaultAlmacenId).filter(Boolean) as string[])
+  )
+
+  // Validar que productos y almacenes pertenezcan al negocio y recalcular stock vigente en servidor
+  const [{ data: prodsDb }, { data: almsDb }, { data: invDb }] = await Promise.all([
+    supabase.from('productos').select('id, sku, nombre, costo').eq('negocio_id', negocio_id).in('id', productIds),
+    supabase.from('almacen').select('id').eq('negocio_id', negocio_id).in('id', almacenIds),
+    supabase
+      .from('inventario')
+      .select('almacen_id, producto_id, stock_actual')
+      .in('almacen_id', almacenIds)
+      .in('producto_id', productIds),
+  ])
+
+  const validProds = new Map((prodsDb || []).map((p) => [p.id, p]))
+  const validAlms = new Set((almsDb || []).map((a) => a.id))
+  const liveStockMap = new Map((invDb || []).map((i) => [`${i.almacen_id}:${i.producto_id}`, Number(i.stock_actual) || 0]))
+
+  if (almacenIds.some((id) => !validAlms.has(id))) {
+    return { success: false, error: 'Uno o más almacenes del conteo no pertenecen a tu empresa.' }
+  }
+
   let totalFaltanteSoles = 0
   let totalSobranteSoles = 0
   let totalAjustados = 0
   const detallesAudit: ConteoCiegoDetalleItem[] = []
 
-  for (const item of parsed.data.ajustes) {
-    const diff = item.diferencia
-    const cantAbs = Math.abs(diff)
-    const costo = item.costo_unitario || 0
-    const itemAlmacenId = item.almacen_id || defaultAlmacenId
+  // Agrupar por (almacenId + tipo merma/sobrante) para minimizar RPCs y asentar en Kardex
+  const grupos = new Map<
+    string,
+    {
+      almacenId: string
+      esMerma: boolean
+      detalles: Array<{ producto_id: string; cantidad: number; costo_unitario: number }>
+    }
+  >()
 
-    const esMerma = diff < 0
-    const motivo = `${parsed.data.motivo_general}: ${esMerma ? 'Faltante de' : 'Sobrante de'} ${cantAbs} und`
-    const impactoSoles = Math.round(diff * costo * 100) / 100
-
-    if (esMerma) {
-      totalFaltanteSoles += cantAbs * costo
-    } else {
-      totalSobranteSoles += cantAbs * costo
+  for (const item of itemsFuente) {
+    const prod = validProds.get(item.producto_id)
+    if (!prod) {
+      return { success: false, error: 'Uno o más productos no pertenecen a tu empresa.' }
     }
 
+    const itemAlmacenId = item.almacen_id || defaultAlmacenId
+    const stockSistemaActual = liveStockMap.get(`${itemAlmacenId}:${item.producto_id}`) ?? 0
+    const cantidadContada =
+      item.cantidad_contada !== undefined
+        ? item.cantidad_contada
+        : Math.max(0, stockSistemaActual + item.diferencia)
+
+    // Recalcular diferencia real en servidor contra stock actual vivo
+    const diff = Math.round((cantidadContada - stockSistemaActual) * 100) / 100
+    if (diff === 0) continue
+
+    const cantAbs = Math.abs(diff)
+    const costo = Math.max(0, Number(prod.costo) || 0)
+    const esMerma = diff < 0
+    const impactoSoles = Math.round(diff * costo * 100) / 100
+
+    if (esMerma) totalFaltanteSoles += cantAbs * costo
+    else totalSobranteSoles += cantAbs * costo
+
+    const key = `${itemAlmacenId}:${esMerma ? 'MERMA' : 'SOBRANTE'}`
+    if (!grupos.has(key)) {
+      grupos.set(key, { almacenId: itemAlmacenId, esMerma, detalles: [] })
+    }
+    grupos.get(key)!.detalles.push({
+      producto_id: prod.id,
+      cantidad: cantAbs,
+      costo_unitario: costo,
+    })
+
+    detallesAudit.push({
+      producto_id: prod.id,
+      sku: prod.sku || 'S/N',
+      producto_nombre: prod.nombre,
+      almacen_id: itemAlmacenId,
+      stock_sistema: stockSistemaActual,
+      cantidad_contada: cantidadContada,
+      diferencia: diff,
+      costo_unitario: costo,
+      impacto_soles: impactoSoles,
+    })
+    totalAjustados++
+  }
+
+  for (const grp of grupos.values()) {
+    const motivo = `${parsed.data.motivo_general} (${grp.esMerma ? 'Mermas/Faltantes' : 'Sobrantes'} · ${grp.detalles.length} SKUs)`
     const { error: rpcErr } = await supabase.rpc('registrar_movimiento', {
       p_negocio_id: negocio_id,
-      p_usuario_id: user.id,
+      p_usuario_id: auth.profile.id,
       p_tipo: 'AJUSTE',
       p_motivo: motivo,
-      p_almacen_origen_id: esMerma ? itemAlmacenId : null,
-      p_almacen_destino_id: esMerma ? null : itemAlmacenId,
-      p_detalles: [
-        {
-          producto_id: item.producto_id,
-          cantidad: cantAbs,
-          costo_unitario: costo,
-        },
-      ],
+      p_almacen_origen_id: grp.esMerma ? grp.almacenId : undefined,
+      p_almacen_destino_id: grp.esMerma ? undefined : grp.almacenId,
+      p_detalles: grp.detalles,
       p_referencia_tipo: 'CONTEO_CIEGO',
-      p_referencia_id: parsed.data.sesion_id || null,
+      p_referencia_id: sesionId,
     })
 
     if (rpcErr) {
       return {
         success: false,
-        error: `Error al ajustar ${item.producto_nombre || item.producto_id}: ${rpcErr.message}`,
+        error: `Error al asentar ajustes en Kardex: ${rpcErr.message}`,
       }
     }
-
-    detallesAudit.push({
-      producto_id: item.producto_id,
-      sku: item.sku || 'S/N',
-      producto_nombre: item.producto_nombre || 'Producto',
-      almacen_id: itemAlmacenId,
-      stock_sistema: item.stock_sistema ?? 0,
-      cantidad_contada: item.cantidad_contada ?? 0,
-      diferencia: diff,
-      costo_unitario: costo,
-      impacto_soles: impactoSoles,
-    })
-
-    totalAjustados++
   }
 
   totalFaltanteSoles = Math.round(totalFaltanteSoles * 100) / 100
   totalSobranteSoles = Math.round(totalSobranteSoles * 100) / 100
 
-  // Registrar evento inmutable de aprobación en auditoría (columnas reales del esquema)
-  try {
-    const adminClient = createAdminClient()
-    const sesionId = parsed.data.sesion_id || crypto.randomUUID()
-    const payloadAprobado: SesionConteoCiego = {
-      sesion_id: sesionId,
-      estado: 'APROBADO',
-      motivo: parsed.data.motivo_general,
-      almacen_id: defaultAlmacenId,
-      almacen_nombre: almacenNombre,
-      operario_nombre: parsed.data.operario_nombre || usuario.nombre_completo || 'Administrador',
-      revisor_nombre: usuario.nombre_completo || user.email || 'Administrador',
-      fecha_envio: new Date().toISOString(),
-      fecha_resolucion: new Date().toISOString(),
-      total_contados: parsed.data.total_contados ?? totalAjustados,
-      total_con_diferencia: totalAjustados,
-      faltante_soles: totalFaltanteSoles,
-      sobrante_soles: totalSobranteSoles,
-      detalles: detallesAudit,
-    }
-
-    await adminClient.from('auditoria').insert({
-      negocio_id,
-      usuario_id: user.id,
-      tabla: 'conteo_ciego',
-      registro_id: sesionId,
-      accion: 'CONTEO_CIEGO_APROBADO',
-      datos_nuevos: payloadAprobado,
-    })
-  } catch {
-    // No bloquear confirmación si fallara el log secundario
+  const payloadAprobado: SesionConteoCiego = {
+    sesion_id: sesionId,
+    estado: 'APROBADO',
+    motivo: sesionPendiente?.motivo || parsed.data.motivo_general,
+    almacen_id: defaultAlmacenId,
+    almacen_nombre: almacenNombre,
+    operario_nombre: sesionPendiente?.operario_nombre || parsed.data.operario_nombre || auth.profile.nombre_completo,
+    revisor_nombre: auth.profile.nombre_completo,
+    fecha_envio: sesionPendiente?.fecha_envio || new Date().toISOString(),
+    fecha_resolucion: new Date().toISOString(),
+    total_contados: sesionPendiente?.total_contados ?? parsed.data.total_contados ?? totalAjustados,
+    total_con_diferencia: totalAjustados,
+    faltante_soles: totalFaltanteSoles,
+    sobrante_soles: totalSobranteSoles,
+    detalles: detallesAudit,
   }
 
-  invalidarCachesInventario()
+  const { error: auditErr } = await adminClient.from('auditoria').insert({
+    negocio_id,
+    usuario_id: auth.profile.id,
+    tabla: 'conteo_ciego',
+    registro_id: sesionId,
+    accion: 'CONTEO_CIEGO_APROBADO',
+    datos_nuevos: JSON.parse(JSON.stringify(payloadAprobado)),
+  })
+
+  if (auditErr) {
+    return {
+      success: false,
+      error: 'Ajustes aplicados en stock, pero falló el registro final de aprobación: ' + auditErr.message,
+    }
+  }
+
+  invalidarCachesInventario(negocio_id)
 
   return {
     success: true,
@@ -427,43 +479,35 @@ export async function rechazarConteoCiegoAction(params: {
     return { success: false, error: 'ID de sesión inválido.' }
   }
 
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return { success: false, error: 'Sesión no iniciada.' }
-
-  const { data: usuario } = await supabase
-    .from('usuarios')
-    .select('negocio_id, rol, nombre_completo')
-    .eq('id', user.id)
-    .single()
-
-  if (!usuario?.negocio_id || usuario.rol !== 'admin') {
+  const auth = await requireRoleProfile(['admin'])
+  if (!auth.ok) {
     return { success: false, error: 'Solo un administrador puede rechazar auditorías.' }
   }
 
-  // Verificar que la sesión pertenezca al negocio del administrador
-  const { data: sesionPrev } = await supabase
+  const adminClient = createAdminClient()
+
+  const { data: eventos } = await adminClient
     .from('auditoria')
-    .select('datos_nuevos')
-    .eq('negocio_id', usuario.negocio_id)
+    .select('accion, datos_nuevos')
+    .eq('negocio_id', auth.profile.negocio_id)
     .eq('tabla', 'conteo_ciego')
     .eq('registro_id', params.sesion_id)
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .limit(5)
 
-  if (!sesionPrev) {
+  if (!eventos || eventos.length === 0) {
     return { success: false, error: 'Sesión de conteo ciego no encontrada.' }
   }
 
-  const prevData = (sesionPrev.datos_nuevos || {}) as Partial<SesionConteoCiego>
-  const adminClient = createAdminClient()
+  if (eventos[0].accion !== 'CONTEO_CIEGO_PENDIENTE') {
+    return { success: false, error: 'Solo se pueden rechazar sesiones que aún están pendientes.' }
+  }
+
+  const prevData = (eventos[0].datos_nuevos || {}) as Partial<SesionConteoCiego>
 
   const { error } = await adminClient.from('auditoria').insert({
-    negocio_id: usuario.negocio_id,
-    usuario_id: user.id,
+    negocio_id: auth.profile.negocio_id,
+    usuario_id: auth.profile.id,
     tabla: 'conteo_ciego',
     registro_id: params.sesion_id,
     accion: 'CONTEO_CIEGO_RECHAZADO',
@@ -472,7 +516,7 @@ export async function rechazarConteoCiegoAction(params: {
       sesion_id: params.sesion_id,
       estado: 'RECHAZADO',
       motivo: params.motivo_rechazo?.trim() || prevData.motivo || 'Rechazado por administrador',
-      revisor_nombre: usuario.nombre_completo || user.email || 'Administrador',
+      revisor_nombre: auth.profile.nombre_completo,
       fecha_resolucion: new Date().toISOString(),
     },
   })
@@ -481,6 +525,6 @@ export async function rechazarConteoCiegoAction(params: {
     return { success: false, error: 'No se pudo registrar el rechazo de la sesión.' }
   }
 
-  invalidarCachesInventario()
+  invalidarCachesInventario(auth.profile.negocio_id)
   return { success: true }
 }

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { AlmacenesManager } from './AlmacenesManager'
 import {
   Mail,
   Truck,
@@ -44,6 +46,7 @@ export function ComunicacionSedesManager({
   userRol = 'admin',
   epodMap = {},
 }: Props) {
+  const router = useRouter()
   const esAdminReal = userRol === 'admin'
   const userSedeAsignada = userAlmacenId ? almacenes.find((a) => a.id === userAlmacenId) : null
 
@@ -128,6 +131,7 @@ export function ComunicacionSedesManager({
         setSuccessMsg('Requerimiento emitido exitosamente. Queda a la espera de atención por la sede de destino.')
         setMensaje('')
         setDrawerOpen(false)
+        router.refresh()
       } else {
         setErrorMsg(res.error || 'Error al emitir comunicación entre sedes.')
       }
@@ -156,6 +160,7 @@ export function ComunicacionSedesManager({
         )
         setRespondingItem(null)
         setRespuestaTexto('')
+        router.refresh()
       } else {
         setErrorMsg(res.error || 'No se pudo actualizar la respuesta.')
       }
@@ -170,6 +175,7 @@ export function ComunicacionSedesManager({
       const res = await anularSolicitudSedesAction(id)
       if (res.success) {
         setSuccessMsg('Solicitud anulada y retirada correctamente.')
+        router.refresh()
       } else {
         setErrorMsg(res.error || 'No se pudo anular la solicitud.')
       }
@@ -198,7 +204,7 @@ export function ComunicacionSedesManager({
             <History size={14} />
             <span>Historial y Comunicación ({historial.length})</span>
             {enTransitoCount > 0 && (
-              <span className="text-[11px] font-mono px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200">
+              <span className="text-[11px] font-sans tabular-nums px-1.5 py-0.2 rounded bg-blue-50 text-blue-700 border border-blue-200">
                 {enTransitoCount} en ruta
               </span>
             )}
@@ -284,8 +290,8 @@ export function ComunicacionSedesManager({
                   : `Estás conectado como encargado de ${sedeActivaObj?.nombre}. Solo puedes atender pedidos dirigidos a tu sede y confirmar llegadas de camión.`}
               </span>
             </div>
-            <span className="font-mono text-[11px] text-[#16201C] hidden md:inline">
-              ISO / WMS Control
+            <span className="font-sans text-[11px] font-medium text-[#16201C] hidden md:inline">
+              Control Operativo Multi-Sede
             </span>
           </div>
 
@@ -327,7 +333,7 @@ export function ComunicacionSedesManager({
                         </span>
 
                         {item.prioridad === 'URGENTE' && (
-                          <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-[4px] bg-rose-50 text-rose-700 border border-rose-200">
+                          <span className="text-[11px] font-sans font-bold px-2 py-0.5 rounded-[4px] bg-rose-50 text-rose-700 border border-rose-200">
                             URGENTE
                           </span>
                         )}
@@ -335,7 +341,7 @@ export function ComunicacionSedesManager({
 
                       <div className="flex items-center gap-2">
                         <span
-                          className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded-[4px] ${
+                          className={`text-[11px] font-sans font-semibold px-2 py-0.5 rounded-[4px] ${
                             item.estado === 'PENDIENTE'
                               ? 'bg-amber-50 text-amber-700 border border-amber-200'
                               : item.estado === 'EN_TRANSITO'
@@ -353,8 +359,9 @@ export function ComunicacionSedesManager({
                             ? 'MERCADERÍA RECIBIDA'
                             : 'RECHAZADO'}
                         </span>
-                        <span className="text-[11px] font-mono text-[#6B7A72]">
+                        <span className="text-[11px] font-sans text-[#6B7A72] tabular-nums">
                           {new Date(item.fecha_solicitud).toLocaleDateString('es-PE', {
+                            timeZone: 'America/Lima',
                             day: '2-digit',
                             month: 'short',
                             hour: '2-digit',
@@ -374,9 +381,9 @@ export function ComunicacionSedesManager({
                         <div className="inline-flex items-center gap-2 text-[12px] bg-[#FAFAF7] px-3 py-1.5 rounded-[6px] border border-[#E7E5DF] text-[#6B7A72]">
                           <span className="font-medium text-[#16201C]">{item.producto.nombre}</span>
                           <span>·</span>
-                          <span className="font-mono text-[11px]">SKU: {item.producto.sku}</span>
+                          <span className="font-sans text-[11px] tabular-nums">SKU: {item.producto.sku}</span>
                           <span>·</span>
-                          <span className="font-mono font-semibold text-[#16201C]">
+                          <span className="font-sans font-semibold text-[#16201C] tabular-nums">
                             Cant: {item.cantidad}
                           </span>
                         </div>
@@ -393,7 +400,7 @@ export function ComunicacionSedesManager({
                       )}
 
                       {/* Stepper de Progreso Logístico */}
-                      <div className="mt-3 py-2 px-3 bg-[#FAFAF7] rounded-[6px] border border-[#E7E5DF] flex items-center justify-between text-[11px] font-mono">
+                      <div className="mt-3 py-2 px-3 bg-[#FAFAF7] rounded-[6px] border border-[#E7E5DF] flex items-center justify-between text-[11px] font-sans">
                         <div className="flex items-center gap-1.5">
                           <span
                             className={`w-2 h-2 rounded-full ${
@@ -452,7 +459,7 @@ export function ComunicacionSedesManager({
                     {/* Barra de acción con Segregación Estricta */}
                     <div className="mt-4 pt-3 border-t border-[#E7E5DF] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12px]">
                       <div className="flex items-center gap-3">
-                        <span className="text-[#6B7A72] font-mono text-[11px]">
+                        <span className="text-[#6B7A72] font-sans text-[11px]">
                           Emisor: {item.usuario_emisor?.nombre_completo || 'Administrador'}
                         </span>
                         <button
@@ -547,53 +554,57 @@ export function ComunicacionSedesManager({
         </div>
       )}
 
-      {/* PESTAÑA 2: DIRECTORIO DE LAS 3 SEDES */}
+      {/* PESTAÑA 2: DIRECTORIO Y GESTIÓN DE SEDES */}
       {activeTab === 'sedes' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {almacenes.map((alm) => (
-            <div
-              key={alm.id}
-              className={`p-5 bg-white rounded-[8px] border transition-colors flex flex-col justify-between ${
-                sedeActivaId === alm.id ? 'border-[#16201C] ring-1 ring-[#16201C]' : 'border-[#E7E5DF]'
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h3 className="font-bold text-[#16201C] text-[15px]">{alm.nombre}</h3>
-                    <span className="text-[11px] font-mono text-[#6B7A72]">
-                      Código: {alm.codigo || 'S/C'}
-                    </span>
+        esAdminReal ? (
+          <AlmacenesManager almacenes={almacenes} />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {almacenes.map((alm) => (
+              <div
+                key={alm.id}
+                className={`p-5 bg-white rounded-[8px] border transition-colors flex flex-col justify-between ${
+                  sedeActivaId === alm.id ? 'border-[#16201C] ring-1 ring-[#16201C]' : 'border-[#E7E5DF]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div>
+                      <h3 className="font-bold text-[#16201C] text-[15px]">{alm.nombre}</h3>
+                      <span className="text-[11px] font-sans text-[#6B7A72] tabular-nums">
+                        Código: {alm.codigo || 'S/C'}
+                      </span>
+                    </div>
+
+                    {alm.es_principal && (
+                      <span className="text-[11px] font-sans font-semibold px-2 py-0.5 rounded-[4px] bg-[#FAFAF7] text-[#16201C] border border-[#E7E5DF]">
+                        Sede Matriz
+                      </span>
+                    )}
                   </div>
 
-                  {alm.es_principal && (
-                    <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-[4px] bg-[#FAFAF7] text-[#16201C] border border-[#E7E5DF]">
-                      Sede Matriz
-                    </span>
-                  )}
+                  <div className="text-[12px] text-[#6B7A72] space-y-1 mt-2 bg-[#FAFAF7] p-3 rounded-[6px] border border-[#E7E5DF]">
+                    <p>
+                      <strong className="text-[#16201C]">Dirección:</strong>{' '}
+                      {alm.direccion || 'Sin dirección específica registrada'}
+                    </p>
+                    <p>
+                      <strong className="text-[#16201C]">Operatividad:</strong> Custodia, recepción y transferencia
+                    </p>
+                  </div>
                 </div>
 
-                <div className="text-[12px] text-[#6B7A72] space-y-1 mt-2 bg-[#FAFAF7] p-3 rounded-[6px] border border-[#E7E5DF]">
-                  <p>
-                    <strong className="text-[#16201C]">Dirección:</strong>{' '}
-                    {alm.direccion || 'Av. Industrial / Almacenes Centrales'}
-                  </p>
-                  <p>
-                    <strong className="text-[#16201C]">Operatividad:</strong> Custodia, recepción y transferencia
-                  </p>
+                <div className="mt-4 pt-3 border-t border-[#E7E5DF] flex items-center justify-between text-[11px] text-[#6B7A72]">
+                  <span className="flex items-center gap-1.5 text-[#2E7D32] font-medium">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D32]" />
+                    Operativo
+                  </span>
+                  <span className="font-sans tabular-nums">ID: {alm.id.slice(0, 8)}</span>
                 </div>
               </div>
-
-              <div className="mt-4 pt-3 border-t border-[#E7E5DF] flex items-center justify-between text-[11px] text-[#6B7A72]">
-                <span className="flex items-center gap-1.5 text-[#2E7D32] font-medium">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D32]" />
-                  En Línea y Conectada
-                </span>
-                <span className="font-mono">ID: {alm.id.slice(0, 8)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )
       )}
 
       {/* DRAWER NUEVA SOLICITUD */}
@@ -624,7 +635,7 @@ export function ComunicacionSedesManager({
                     <label className="block text-[12px] font-semibold text-[#16201C]">
                       Sede Solicitante (Tu Sede Emisora)
                     </label>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="text-[10px] font-sans px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                       Sede Emisora Fija
                     </span>
                   </div>
@@ -639,7 +650,7 @@ export function ComunicacionSedesManager({
                         <p className="text-[13px] font-bold text-[#16201C]">
                           {almacenes.find((a) => a.id === sedeOrigenId)?.nombre || 'Sede Central'}
                         </p>
-                        <p className="text-[11px] text-[#6B7A72] font-mono">
+                        <p className="text-[11px] text-[#6B7A72] font-sans tabular-nums">
                           Código: {almacenes.find((a) => a.id === sedeOrigenId)?.codigo || 'ALM-01'}
                         </p>
                       </div>
@@ -701,7 +712,7 @@ export function ComunicacionSedesManager({
                       min={1}
                       value={cantidad}
                       onChange={(e) => setCantidad(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                      className="w-full rounded-[6px] border border-[#E7E5DF] px-3 py-2 text-[13px] text-[#16201C] font-mono focus:outline-none focus:border-[#16201C]"
+                      className="w-full rounded-[6px] border border-[#E7E5DF] px-3 py-2 text-[13px] text-[#16201C] font-sans tabular-nums focus:outline-none focus:border-[#16201C]"
                     />
                   </div>
                 </div>
@@ -804,9 +815,14 @@ export function ComunicacionSedesManager({
                   }
                   className="w-full rounded-[6px] border border-[#E7E5DF] px-3 py-2 text-[13px] text-[#16201C] bg-white focus:outline-none focus:border-[#16201C]"
                 >
-                  <option value="EN_TRANSITO">EN TRÁNSITO - Carga despachada en camión</option>
-                  <option value="RECIBIDO">RECIBIDO - Mercadería ingresada y verificada</option>
-                  <option value="RECHAZADO">RECHAZADO - Sin stock o no procede</option>
+                  {respondingItem.estado === 'PENDIENTE' ? (
+                    <>
+                      <option value="EN_TRANSITO">EN TRÁNSITO - Carga despachada en camión</option>
+                      <option value="RECHAZADO">RECHAZADO - Sin stock o no procede</option>
+                    </>
+                  ) : (
+                    <option value="RECIBIDO">RECIBIDO - Mercadería ingresada y verificada</option>
+                  )}
                 </select>
               </div>
 
@@ -884,7 +900,7 @@ export function ComunicacionSedesManager({
               {/* Encabezado Formal Guía */}
               <div className="flex items-start justify-between border-b border-[#E7E5DF] pb-4">
                 <div>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#6B7A72] block">
+                  <span className="font-sans text-[10px] uppercase tracking-wider text-[#6B7A72] block">
                     Stockia WMS · Sistema de Gestión de Almacenes
                   </span>
                   <h2 className="text-[18px] font-bold text-[#16201C]">GUÍA DE REMISIÓN INTERNA</h2>
@@ -893,14 +909,14 @@ export function ComunicacionSedesManager({
                   </p>
                 </div>
                 <div className="border border-[#16201C] p-3 rounded-[6px] text-center bg-[#FAFAF7] min-w-[180px]">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#6B7A72] block">
+                  <span className="text-[10px] font-sans uppercase tracking-wider text-[#6B7A72] block">
                     N° DE TRASLADO
                   </span>
-                  <span className="font-mono font-bold text-[14px] text-[#16201C] block">
+                  <span className="font-sans font-bold text-[14px] text-[#16201C] block tabular-nums">
                     GR-INT-{guiaModalItem.id.slice(0, 8).toUpperCase()}
                   </span>
                   <span
-                    className={`inline-block mt-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded ${
+                    className={`inline-block mt-1 text-[10px] font-sans font-semibold px-2 py-0.5 rounded ${
                       guiaModalItem.estado === 'RECIBIDO'
                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         : guiaModalItem.estado === 'EN_TRANSITO'
@@ -920,7 +936,7 @@ export function ComunicacionSedesManager({
               {/* Puntos de Partida y Llegada */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12px]">
                 <div className="p-3 rounded-[6px] border border-[#E7E5DF] bg-[#FAFAF7] space-y-1">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#6B7A72] block font-semibold">
+                  <span className="font-sans text-[10px] uppercase tracking-wider text-[#6B7A72] block font-semibold">
                     1. PUNTO DE PARTIDA (DESPACHO)
                   </span>
                   <div className="font-bold text-[#16201C] text-[13px]">
@@ -933,7 +949,7 @@ export function ComunicacionSedesManager({
                 </div>
 
                 <div className="p-3 rounded-[6px] border border-[#E7E5DF] bg-[#FAFAF7] space-y-1">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#6B7A72] block font-semibold">
+                  <span className="font-sans text-[10px] uppercase tracking-wider text-[#6B7A72] block font-semibold">
                     2. PUNTO DE LLEGADA (SOLICITANTE)
                   </span>
                   <div className="font-bold text-[#16201C] text-[13px]">
@@ -950,8 +966,8 @@ export function ComunicacionSedesManager({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
                 <div className="p-2.5 rounded-[6px] border border-[#E7E5DF]">
                   <span className="text-[#6B7A72] block text-[11px]">Fecha Emisión:</span>
-                  <span className="font-mono font-medium">
-                    {new Date(guiaModalItem.fecha_solicitud).toLocaleDateString('es-PE')}
+                  <span className="font-sans font-medium tabular-nums">
+                    {new Date(guiaModalItem.fecha_solicitud).toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}
                   </span>
                 </div>
                 <div className="p-2.5 rounded-[6px] border border-[#E7E5DF]">
@@ -960,7 +976,7 @@ export function ComunicacionSedesManager({
                 </div>
                 <div className="p-2.5 rounded-[6px] border border-[#E7E5DF]">
                   <span className="text-[#6B7A72] block text-[11px]">Prioridad de Carga:</span>
-                  <span className="font-mono font-semibold">{guiaModalItem.prioridad}</span>
+                  <span className="font-sans font-semibold">{guiaModalItem.prioridad}</span>
                 </div>
               </div>
 
@@ -968,7 +984,7 @@ export function ComunicacionSedesManager({
               <div className="border border-[#E7E5DF] rounded-[6px] overflow-hidden text-[12px]">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#E7E5DF] bg-[#FAFAF7] font-mono text-[11px] text-[#6B7A72]">
+                    <tr className="border-b border-[#E7E5DF] bg-[#FAFAF7] font-sans text-[11px] font-semibold text-[#6B7A72]">
                       <th className="py-2 px-3">Item</th>
                       <th className="py-2 px-3">Código SKU</th>
                       <th className="py-2 px-3">Descripción de Mercadería</th>
@@ -979,15 +995,15 @@ export function ComunicacionSedesManager({
                   <tbody>
                     {guiaModalItem.producto ? (
                       <tr className="border-b border-[#E7E5DF]">
-                        <td className="py-2.5 px-3 font-mono text-[#6B7A72]">01</td>
-                        <td className="py-2.5 px-3 font-mono font-semibold">
+                        <td className="py-2.5 px-3 font-sans text-[#6B7A72] tabular-nums">01</td>
+                        <td className="py-2.5 px-3 font-sans font-semibold tabular-nums">
                           {guiaModalItem.producto.sku}
                         </td>
                         <td className="py-2.5 px-3 font-medium">
                           {guiaModalItem.producto.nombre}
                         </td>
-                        <td className="py-2.5 px-3 text-center font-mono">UND</td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold text-[13px]">
+                        <td className="py-2.5 px-3 text-center font-sans">UND</td>
+                        <td className="py-2.5 px-3 text-right font-sans font-bold text-[13px] tabular-nums">
                           {guiaModalItem.cantidad}
                         </td>
                       </tr>

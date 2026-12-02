@@ -44,10 +44,11 @@ export function calcularProyeccionRopRunway(params: {
   let estado: 'CRITICO' | 'REORDEN' | 'OPTIMO' = 'OPTIMO'
   let cantidadSugerida = 0
 
-  const enQuiebreInminente = runwayDias !== null && runwayDias <= 2
-  const bajoCoberturaLeadTime = runwayDias !== null && runwayDias <= leadTimeDias + 2
+  const sinDemandaNiMinimo = stock <= 0 && stockMinimo <= 0 && demandaDiaria <= 0
+  const enQuiebreInminente = runwayDias !== null && runwayDias <= 2 && !sinDemandaNiMinimo
+  const bajoCoberturaLeadTime = runwayDias !== null && runwayDias <= leadTimeDias + 2 && !sinDemandaNiMinimo
 
-  if (stock <= 0 || enQuiebreInminente) {
+  if ((stock <= 0 && (stockMinimo > 0 || demandaDiaria > 0)) || enQuiebreInminente) {
     estado = 'CRITICO'
     const coberturaObjetivo = Math.ceil(demandaDiaria * (leadTimeDias + 14))
     cantidadSugerida = Math.max(
@@ -56,7 +57,10 @@ export function calcularProyeccionRopRunway(params: {
       stockSeguridad * 2,
       10
     )
-  } else if (stock <= rop || bajoCoberturaLeadTime) {
+  } else if (
+    (stockMinimo > 0 || demandaDiaria > 0) &&
+    (stock <= rop || bajoCoberturaLeadTime)
+  ) {
     estado = 'REORDEN'
     const coberturaObjetivo = Math.ceil(demandaDiaria * (leadTimeDias + 14))
     cantidadSugerida = Math.max(

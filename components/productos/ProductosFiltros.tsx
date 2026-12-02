@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useState } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import { Search, Plus, Filter, X, FileSpreadsheet } from '../ui/icons'
 
@@ -13,18 +13,27 @@ interface ProductosFiltrosProps {
   categorias: CategoriaItem[]
   onOpenNuevo: () => void
   onOpenCargaMasiva?: () => void
+  canEdit?: boolean
 }
 
 export function ProductosFiltros({
   categorias,
   onOpenNuevo,
   onOpenCargaMasiva,
+  canEdit = true,
 }: ProductosFiltrosProps) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
 
   const currentSearch = searchParams.get('q') || ''
+  const [searchValue, setSearchValue] = useState(currentSearch)
+  const [prevSearch, setPrevSearch] = useState(currentSearch)
+  if (prevSearch !== currentSearch) {
+    setPrevSearch(currentSearch)
+    setSearchValue(currentSearch)
+  }
+
   const currentCategory = searchParams.get('categoria_id') || 'todas'
   const currentStockBajo = searchParams.get('stock_bajo') === 'true'
   const hasActiveFilters = Boolean(currentSearch || (currentCategory && currentCategory !== 'todas') || currentStockBajo)
@@ -41,14 +50,13 @@ export function ProductosFiltros({
   }
 
   const clearFilters = () => {
+    setSearchValue('')
     router.push(pathname)
   }
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    const form = e.currentTarget
-    const input = form.elements.namedItem('q') as HTMLInputElement
-    updateFilters('q', input.value.trim() || null)
+    updateFilters('q', searchValue.trim() || null)
   }
 
   return (
@@ -61,7 +69,9 @@ export function ProductosFiltros({
           <input
             type="search"
             name="q"
-            defaultValue={currentSearch}
+            value={searchValue}
+            onChange={(e) => setSearchValue(e.target.value)}
+            aria-label="Buscar por SKU o nombre de producto"
             placeholder="Buscar por SKU, nombre..."
             className="w-full pl-8 pr-3 py-1.5 text-[13px] bg-[#FAFAF7] hover:bg-white focus:bg-white border border-[#E7E5DF] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] rounded-[6px] focus:outline-none text-[#16201C] placeholder:text-[#6B7A72] transition-colors"
           />
@@ -73,6 +83,7 @@ export function ProductosFiltros({
           <select
             value={currentCategory}
             onChange={(e) => updateFilters('categoria_id', e.target.value)}
+            aria-label="Filtrar por categoría"
             className="px-2.5 py-1.5 text-[13px] bg-[#FAFAF7] hover:bg-white focus:bg-white border border-[#E7E5DF] focus:border-[#16201C] focus:ring-1 focus:ring-[#E8A33D] rounded-[6px] focus:outline-none text-[#16201C] transition-colors cursor-pointer"
           >
             <option value="todas">Todas las Categorías</option>
@@ -113,28 +124,30 @@ export function ProductosFiltros({
       </div>
 
       {/* Botones de Acción: Carga Masiva y Nuevo Producto */}
-      <div className="flex items-center gap-2 shrink-0">
-        {onOpenCargaMasiva && (
+      {canEdit && (
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenCargaMasiva && (
+            <button
+              type="button"
+              onClick={onOpenCargaMasiva}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[13px] font-medium bg-[#FAFAF7] text-[#16201C] hover:bg-[#E7E5DF] border border-[#E7E5DF] transition-colors cursor-pointer"
+              title="Importar catálogo masivamente desde Excel o archivo CSV"
+            >
+              <FileSpreadsheet size={14} />
+              <span>Carga Masiva</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={onOpenCargaMasiva}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[13px] font-medium bg-[#FAFAF7] text-[#16201C] hover:bg-[#E7E5DF] border border-[#E7E5DF] transition-colors cursor-pointer"
-            title="Importar catálogo masivamente desde Excel o archivo CSV"
+            onClick={onOpenNuevo}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[6px] text-[13px] font-medium bg-[#16201C] text-[#FAFAF7] hover:bg-black transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E8A33D]"
           >
-            <FileSpreadsheet size={14} />
-            <span>Carga Masiva</span>
+            <Plus size={14} strokeWidth={2} />
+            <span>Nuevo Producto</span>
           </button>
-        )}
-
-        <button
-          type="button"
-          onClick={onOpenNuevo}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-[6px] text-[13px] font-medium bg-[#16201C] text-[#FAFAF7] hover:bg-black transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E8A33D]"
-        >
-          <Plus size={14} strokeWidth={2} />
-          <span>Nuevo Producto</span>
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   )
 }

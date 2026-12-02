@@ -168,7 +168,7 @@ export function RespaldosManager({ historialInicial, negocioId }: Props) {
       }
       setFeedback({
         type: 'success',
-        message: `Respaldo restaurado con éxito: ${res.resumen?.productos ?? 0} productos, ${res.resumen?.categorias ?? 0} categorías, ${res.resumen?.proveedores ?? 0} proveedores y existencias sincronizadas.`,
+        message: `Respaldo restaurado con éxito: ${res.resumen?.productos ?? 0} productos, ${res.resumen?.categorias ?? 0} categorías, ${res.resumen?.proveedores ?? 0} proveedores y ${res.resumen?.inventario ?? 0} registros de stock sincronizados.`,
       })
       router.refresh()
     })
@@ -286,11 +286,11 @@ export function RespaldosManager({ historialInicial, negocioId }: Props) {
             <div className="flex items-center gap-2">
               <ShieldCheck size={16} className="text-[#2A7A4C]" />
               <h2 className="text-base font-bold text-[#16201C]">
-                Verificador de Integridad SHA-256 (Vista Previa)
+                Cargar o Restaurar Respaldo (.json)
               </h2>
             </div>
             <p className="text-xs text-[#6B7A72] mt-0.5">
-              Comprueba que un archivo `.json` descargado no fue manipulado y revisa cuántos registros contiene antes de usarlo.
+              Sube un archivo `.json` descargado para verificar su firma SHA-256, inspeccionar sus registros y restaurar tus datos aquí.
             </p>
           </div>
 
@@ -309,10 +309,10 @@ export function RespaldosManager({ historialInicial, negocioId }: Props) {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isPending}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border border-[#E7E5DF] bg-[#FAFAF7] hover:border-[#16201C] text-xs font-semibold text-[#16201C]"
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] border border-[#E7E5DF] bg-[#FAFAF7] hover:border-[#16201C] text-xs font-semibold text-[#16201C] cursor-pointer"
           >
             <Upload size={13} />
-            <span>Validar Archivo .json</span>
+            <span>Cargar Respaldo .json</span>
           </button>
         </div>
 
@@ -332,16 +332,26 @@ export function RespaldosManager({ historialInicial, negocioId }: Props) {
                   <span className="font-bold text-[#2A7A4C]">
                     Integridad SHA-256 verificada · Archivo auténtico
                   </span>
-                  <span className="text-[#6B7A72]">
+                  <span
+                    className={`font-semibold ${
+                      verificacion.misma_empresa ? 'text-[#2A7A4C]' : 'text-[#C93B3B]'
+                    }`}
+                  >
                     {verificacion.misma_empresa
                       ? 'Pertenece a tu empresa actual'
-                      : 'Advertencia: pertenece a otra empresa'}
+                      : 'Bloqueado: pertenece a otra empresa'}
                   </span>
                 </div>
+                {verificacion.truncated_tables && verificacion.truncated_tables.length > 0 && (
+                  <p className="text-[11px] text-[#C97D1A] font-medium">
+                    Aviso: las siguientes tablas superaron el límite por lote al exportarse:{' '}
+                    {verificacion.truncated_tables.join(', ')}.
+                  </p>
+                )}
                 <p className="text-[#16201C] tabular-nums">
                   Empresa: <strong>{verificacion.negocio_nombre}</strong> · Fecha:{' '}
                   {verificacion.generated_at
-                    ? new Date(verificacion.generated_at).toLocaleString('es-PE')
+                    ? new Date(verificacion.generated_at).toLocaleString('es-PE', { timeZone: 'America/Lima' })
                     : '-'}
                 </p>
                 {verificacion.counts && (
@@ -426,7 +436,7 @@ export function RespaldosManager({ historialInicial, negocioId }: Props) {
                 historialInicial.map((item) => (
                   <tr key={item.id} className="hover:bg-[#FAFAF7]">
                     <td className="py-2.5 px-3.5 whitespace-nowrap">
-                      {new Date(item.fecha).toLocaleString('es-PE')}
+                      {new Date(item.fecha).toLocaleString('es-PE', { timeZone: 'America/Lima' })}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold">

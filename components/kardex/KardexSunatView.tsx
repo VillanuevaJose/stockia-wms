@@ -11,6 +11,7 @@ interface KardexSunatViewProps {
   almacenes: Array<{ id: string; nombre: string }>
   selectedProductoId: string
   selectedAlmacenId: string
+  selectedPeriodo?: string
 }
 
 export function KardexSunatView({
@@ -19,15 +20,43 @@ export function KardexSunatView({
   almacenes,
   selectedProductoId,
   selectedAlmacenId,
+  selectedPeriodo = String(new Date().getFullYear()),
 }: KardexSunatViewProps) {
   const router = useRouter()
   const [prodId, setProdId] = useState(selectedProductoId)
   const [almId, setAlmId] = useState(selectedAlmacenId)
+  const [periodo, setPeriodo] = useState(selectedPeriodo)
+  const [prevFilters, setPrevFilters] = useState({
+    selectedProductoId,
+    selectedAlmacenId,
+    selectedPeriodo,
+  })
 
-  const handleFilterChange = (newProd: string, newAlm: string) => {
+  if (
+    prevFilters.selectedProductoId !== selectedProductoId ||
+    prevFilters.selectedAlmacenId !== selectedAlmacenId ||
+    prevFilters.selectedPeriodo !== selectedPeriodo
+  ) {
+    setPrevFilters({ selectedProductoId, selectedAlmacenId, selectedPeriodo })
+    setProdId(selectedProductoId)
+    setAlmId(selectedAlmacenId)
+    setPeriodo(selectedPeriodo)
+  }
+
+  const currentYear = new Date().getFullYear()
+  const periodosDisponibles = [
+    String(currentYear),
+    String(currentYear - 1),
+    'TODOS',
+  ]
+
+  const handleFilterChange = (newProd: string, newAlm: string, newPeriodo: string) => {
     setProdId(newProd)
     setAlmId(newAlm)
-    router.push(`/admin/movimientos?tab=sunat-13-1&productoId=${newProd}&almacenId=${newAlm}`)
+    setPeriodo(newPeriodo)
+    router.push(
+      `/admin/movimientos?tab=sunat-13-1&productoId=${encodeURIComponent(newProd)}&almacenId=${encodeURIComponent(newAlm)}&periodo=${encodeURIComponent(newPeriodo)}`
+    )
   }
 
   const handlePrint = () => {
@@ -35,8 +64,8 @@ export function KardexSunatView({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Selector de Producto y Almacén */}
+    <div className="space-y-6 font-sans">
+      {/* Selector de Producto, Almacén y Período */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-[8px] border border-[#E7E5DF]">
         <div className="flex flex-wrap items-center gap-3 flex-1">
           <div className="flex items-center gap-2">
@@ -45,7 +74,8 @@ export function KardexSunatView({
           </div>
           <select
             value={prodId}
-            onChange={(e) => handleFilterChange(e.target.value, almId)}
+            onChange={(e) => handleFilterChange(e.target.value, almId, periodo)}
+            aria-label="Seleccionar producto para Kardex"
             className="text-[13px] rounded-[6px] border border-[#E7E5DF] px-3 py-1.5 bg-white text-[#16201C] focus:border-[#16201C] focus:outline-none min-w-[240px]"
           >
             {productos.map((p) => (
@@ -57,7 +87,8 @@ export function KardexSunatView({
 
           <select
             value={almId}
-            onChange={(e) => handleFilterChange(prodId, e.target.value)}
+            onChange={(e) => handleFilterChange(prodId, e.target.value, periodo)}
+            aria-label="Seleccionar sede o almacén"
             className="text-[13px] rounded-[6px] border border-[#E7E5DF] px-3 py-1.5 bg-white text-[#16201C] focus:border-[#16201C] focus:outline-none"
           >
             <option value="TODOS">Todas las Sedes (Consolidado)</option>
@@ -67,9 +98,23 @@ export function KardexSunatView({
               </option>
             ))}
           </select>
+
+          <select
+            value={periodo}
+            onChange={(e) => handleFilterChange(prodId, almId, e.target.value)}
+            aria-label="Seleccionar período contable"
+            className="text-[13px] rounded-[6px] border border-[#E7E5DF] px-3 py-1.5 bg-white text-[#16201C] focus:border-[#16201C] focus:outline-none"
+          >
+            {periodosDisponibles.map((p) => (
+              <option key={p} value={p}>
+                {p === 'TODOS' ? 'Histórico completo' : `Período ${p}`}
+              </option>
+            ))}
+          </select>
         </div>
 
         <button
+          type="button"
           onClick={handlePrint}
           className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12px] font-medium bg-[#16201C] hover:bg-[#2A3B34] text-white rounded-[6px] transition-colors cursor-pointer"
         >
@@ -89,7 +134,7 @@ export function KardexSunatView({
       ) : (
         <div className="space-y-5">
           {/* Ficha Tributaria Oficial Formato 13.1 SUNAT */}
-          <div className="bg-white p-5 rounded-[8px] border border-[#E7E5DF] space-y-3 font-mono text-[12px] text-[#16201C]">
+          <div className="bg-white p-5 rounded-[8px] border border-[#E7E5DF] space-y-3 font-sans text-[12px] text-[#16201C] tabular-nums">
             <div className="border-b border-[#E7E5DF] pb-2.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7A72] block">
                 RESOLUCIÓN DE SUPERINTENDENCIA N° 234-2006/SUNAT
@@ -143,34 +188,34 @@ export function KardexSunatView({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-white p-4 rounded-[8px] border border-[#E7E5DF]">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72]">Saldo Físico Final</span>
-              <p className="text-[20px] font-bold text-[#16201C] font-mono tabular-nums mt-1">
-                {data.totales.saldo_final_cant} UND
+              <p className="text-[20px] font-bold text-[#16201C] font-sans tabular-nums mt-1">
+                {data.totales.saldo_final_cant} {data.producto.unidad_medida || 'UND'}
               </p>
             </div>
             <div className="bg-white p-4 rounded-[8px] border border-[#E7E5DF]">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72]">Costo Promedio (CPP)</span>
-              <p className="text-[20px] font-bold text-[#2E7D32] font-mono tabular-nums mt-1">
+              <p className="text-[20px] font-bold text-[#2E7D32] font-sans tabular-nums mt-1">
                 S/ {data.totales.costo_promedio_actual.toFixed(2)}
               </p>
             </div>
             <div className="bg-white p-4 rounded-[8px] border border-[#E7E5DF]">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72]">Valor Total de Inventario</span>
-              <p className="text-[20px] font-bold text-[#16201C] font-mono tabular-nums mt-1">
+              <p className="text-[20px] font-bold text-[#16201C] font-sans tabular-nums mt-1">
                 S/ {data.totales.saldo_final_valor.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
               </p>
             </div>
             <div className="bg-white p-4 rounded-[8px] border border-[#E7E5DF]">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72]">Movimientos Registrados</span>
-              <p className="text-[20px] font-bold text-[#16201C] font-mono tabular-nums mt-1">
+              <p className="text-[20px] font-bold text-[#16201C] font-sans tabular-nums mt-1">
                 {data.filas.length}
               </p>
             </div>
           </div>
 
-          {/* Tabla de 24 Columnas Formal SUNAT Formato 13.1 */}
+          {/* Tabla de 14 Columnas Formal SUNAT Formato 13.1 */}
           <div className="bg-white rounded-[8px] border border-[#E7E5DF] overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-[11px] font-mono">
+              <table className="w-full text-left border-collapse text-[11px] font-sans tabular-nums">
                 <thead>
                   <tr className="bg-[#16201C] text-white text-center font-bold divide-x divide-[#2A3B34]">
                     <th colSpan={5} className="py-2 px-2 uppercase tracking-wider">
@@ -217,7 +262,7 @@ export function KardexSunatView({
                     data.filas.map((f) => (
                       <tr key={f.id} className="hover:bg-[#FAFAF7] transition-colors divide-x divide-[#E7E5DF]">
                         <td className="py-1.5 px-2 whitespace-nowrap">
-                          {new Date(f.fecha).toLocaleDateString('es-PE')}
+                          {new Date(f.fecha).toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}
                         </td>
                         <td className="py-1.5 px-1 text-center" title={f.tipo_comprobante_desc}>
                           {f.tipo_comprobante}

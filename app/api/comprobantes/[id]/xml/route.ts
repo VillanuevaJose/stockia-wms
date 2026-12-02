@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { obtenerDetalleVentaAction } from '@/lib/actions/ventas'
-import { buildInvoiceUblXml } from '@/lib/sunat/ubl-builder'
-import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
+import { obtenerDetalleVentaAction, obtenerDevolucionesVentaAction } from '@/lib/actions/ventas'
+import { buildCreditNoteUblXml, buildInvoiceUblXml } from '@/lib/sunat/ubl-builder'
+import { getActiveUserProfile } from '@/lib/auth'
 
 export async function GET(
   request: NextRequest,
@@ -15,13 +14,8 @@ export async function GET(
       return NextResponse.json({ error: 'ID de comprobante no proporcionado' }, { status: 400 })
     }
 
-    // 1. Validar autenticación de sesión del solicitante
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
+    const profile = await getActiveUserProfile()
+    if (!profile) {
       return NextResponse.json({ error: 'No autorizado para acceder a este comprobante' }, { status: 401 })
     }
 
@@ -30,23 +24,35 @@ export async function GET(
       return NextResponse.json({ error: res.error || 'Comprobante no encontrado' }, { status: 404 })
     }
 
-    // 2. Obtener datos fiscales del negocio del usuario autenticado
-    const { data: usuarioPerfil } = await supabase
-      .from('usuarios')
-      .select('negocio_id')
-      .eq('id', user.id)
-      .maybeSingle()
+    const { searchParams } = new URL(request.url)
+    const devolucionId = searchParams.get('devolucionId')
 
-    const userNegocioId = usuarioPerfil?.negocio_id || (user.user_metadata?.negocio_id as string)
+    if (devolucionId) {
+      const devs = await obtenerDevolucionesVentaAction(id)
+      const dev = devs.find((d) => d.id === devolucionId)
+      if (!dev) {
+        return NextResponse.json({ error: 'Nota de crédito no encontrada para este comprobante' }, { status: 404 })
+      }
+      const { xml, filename } = buildCreditNoteUblXml(dev, res.venta, {
+        ruc: res.venta.negocio.ruc,
+        razon_social: res.venta.negocio.nombre,
+        direccion: res.venta.negocio.direccion,
+      })
 
-    const adminClient = createAdminClient()
-    const { data: negocio } = userNegocioId
-      ? await adminClient.from('negocio').select('ruc, nombre').eq('id', userNegocioId).maybeSingle()
-      : { data: null }
+      return new Response(xml, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Cache-Control': 'no-store, max-age=0',
+        },
+      })
+    }
 
     const { xml, filename } = buildInvoiceUblXml(res.venta, {
-      ruc: negocio?.ruc || undefined,
-      razon_social: negocio?.nombre ? `${negocio.nombre.toUpperCase()} S.A.C.` : undefined,
+      ruc: res.venta.negocio.ruc,
+      razon_social: res.venta.negocio.nombre,
+      direccion: res.venta.negocio.direccion,
     })
 
     return new Response(xml, {

@@ -188,7 +188,7 @@ export function UsuariosManager({ usuarios, almacenes = [], currentUserId }: Pro
                           )}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3.5 font-mono text-[12px] text-[#6B7A72] whitespace-nowrap">
+                      <td className="py-2.5 px-3.5 font-sans text-[12px] text-[#6B7A72] whitespace-nowrap">
                         {u.email}
                       </td>
                       <td className="py-2.5 px-3.5 whitespace-nowrap">
@@ -273,7 +273,7 @@ export function UsuariosManager({ usuarios, almacenes = [], currentUserId }: Pro
                           })()
                         )}
                       </td>
-                      <td className="py-2.5 px-3.5 text-right font-mono text-[11px] text-[#16201C] tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 px-3.5 text-right font-sans text-[11px] text-[#16201C] tabular-nums whitespace-nowrap">
                         <div>
                           {new Date(u.created_at).toLocaleDateString('es-PE', {
                             day: '2-digit',

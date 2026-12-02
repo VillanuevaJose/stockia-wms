@@ -213,6 +213,17 @@ export function AppSidebar({
     if (recordingItem) return
 
     const handleGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('[role="dialog"]')))
+      ) {
+        return
+      }
       const combo = formatKeyEventToCombo(e)
       if (!combo) return
 

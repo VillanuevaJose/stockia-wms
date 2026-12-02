@@ -98,7 +98,7 @@ export function CategoriasManager({ categorias }: Props) {
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[14px] font-bold text-[#16201C]">{cat.nombre}</span>
-                  <span className="text-[11px] font-mono text-[#6B7A72] bg-[#FAFAF7] border border-[#E7E5DF] px-2 py-0.5 rounded-[4px]">
+                  <span className="text-[11px] font-sans font-medium text-[#6B7A72] bg-[#FAFAF7] border border-[#E7E5DF] px-2 py-0.5 rounded-[4px] tabular-nums">
                     {cat.productos_count} {cat.productos_count === 1 ? 'producto' : 'productos'}
                   </span>
                 </div>
@@ -107,7 +107,7 @@ export function CategoriasManager({ categorias }: Props) {
                 </p>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-[#E7E5DF] flex items-center justify-between text-[11px] text-[#6B7A72] font-mono">
+              <div className="mt-4 pt-3 border-t border-[#E7E5DF] flex items-center justify-between text-[11px] text-[#6B7A72] font-sans tabular-nums">
                 <span className="flex items-center gap-1.5 text-[#2E7D32]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D32]" />
                   Activa

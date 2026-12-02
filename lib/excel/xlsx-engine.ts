@@ -128,7 +128,7 @@ const STYLES = HEAD + `<styleSheet xmlns="http://schemas.openxmlformats.org/spre
   <font><b/><sz val="10"/><color rgb="FFC93B3B"/><name val="Segoe UI"/></font>
   <font><b/><sz val="10"/><color rgb="FFC97D1A"/><name val="Segoe UI"/></font>
   <font><b/><sz val="10"/><color rgb="FF2A7A4C"/><name val="Segoe UI"/></font>
-  <font><sz val="10"/><color rgb="FF16201C"/><name val="Consolas"/></font>
+  <font><sz val="10"/><color rgb="FF16201C"/><name val="Segoe UI"/></font>
 </fonts>
 <fills count="9">
   <fill><patternFill patternType="none"/></fill>
@@ -192,7 +192,7 @@ function chartXml(ch: ChartDef): string {
     const h = ch.type === 'barH'
     plot = `<c:barChart><c:barDir val="${h ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${xmlEsc(ch.serie || 'Valor')}</c:v></c:tx><c:spPr>${fill(ch.colors[0])}</c:spPr><c:invertIfNegative val="0"/>${lbl(1, 0)}${cat}${val}</c:ser><c:gapWidth val="60"/><c:axId val="111"/><c:axId val="222"/></c:barChart>` +
       `<c:catAx><c:axId val="111"/><c:scaling><c:orientation val="${h ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${h ? 'l' : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>` +
-      `<c:valAx><c:axId val="222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${h ? 'b' : 'l'}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E7E5DF"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${xmlEsc(ch.fmt || 'General')}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="111"/><c:crosses val="${h ? 'max' : 'autoZero'}"/><c:crossBetween val="between"/></c:valAx>`
+      `<c:valAx><c:axId val="222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${h ? 'b' : 'l'}"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E7E5DF"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${xmlEsc(ch.fmt || 'General')}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="111"/><c:crosses val="${h ? 'min' : 'autoZero'}"/><c:crossBetween val="between"/></c:valAx>`
   }
 
   return HEAD + `<c:chartSpace ${CNS}><c:roundedCorners val="0"/><c:chart>${title}<c:plotArea><c:layout/>${plot}</c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>`

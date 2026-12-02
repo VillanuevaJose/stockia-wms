@@ -1,27 +1,30 @@
+import { redirect } from 'next/navigation'
+import { getActiveUserProfile } from '../../../lib/auth'
 import { getUsuariosList, getAlmacenesList } from '../../../lib/queries/operaciones'
-import { createClient } from '../../../lib/supabase/server'
 import { UsuariosManager } from '../../../components/usuarios/UsuariosManager'
 
 export const dynamic = 'force-dynamic'
 
 export default async function UsuariosPage() {
+  const profile = await getActiveUserProfile()
+  if (!profile) redirect('/login')
+  if (profile.rol !== 'admin') {
+    redirect(profile.rol === 'vendedor' ? '/vendedor' : '/admin')
+  }
+
   const [usuarios, almacenes] = await Promise.all([
     getUsuariosList(),
     getAlmacenesList(),
   ])
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 font-sans">
       <div className="border-b border-[#E7E5DF] pb-4">
-        <div className="flex items-baseline justify-between">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-[28px] font-bold tracking-tight text-[#16201C] leading-[1.15]">
             Usuarios y Asignación de Sedes
           </h1>
-          <span className="font-mono text-[12px] text-[#6B7A72] tabular-nums">
+          <span className="text-[12px] text-[#6B7A72] tabular-nums">
             {usuarios.length} {usuarios.length === 1 ? 'cuenta registrada' : 'cuentas registradas'}
           </span>
         </div>
@@ -30,7 +33,7 @@ export default async function UsuariosPage() {
         </p>
       </div>
 
-      <UsuariosManager usuarios={usuarios} almacenes={almacenes} currentUserId={user?.id} />
+      <UsuariosManager usuarios={usuarios} almacenes={almacenes} currentUserId={profile.id} />
     </div>
   )
 }

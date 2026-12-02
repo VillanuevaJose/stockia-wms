@@ -45,7 +45,7 @@ export default async function ProveedoresPage() {
           <h1 className="text-[28px] font-bold tracking-tight text-[#16201C] leading-[1.15]">
             Directorio de Proveedores
           </h1>
-          <span className="font-mono text-[12px] text-[#6B7A72] tabular-nums">
+          <span className="font-sans text-[12px] text-[#6B7A72] tabular-nums">
             {list.length} {list.length === 1 ? 'proveedor' : 'proveedores'}
           </span>
         </div>

@@ -1,6 +1,7 @@
 import { createClient } from '../supabase/server'
 import { createAdminClient } from '../supabase/admin'
 import { withFastCache } from '../cache/fast-cache'
+import { getActiveUserProfile } from '../auth'
 
 // ==========================================
 // 1. INVENTARIO FÍSICO POR ALMACÉN
@@ -25,146 +26,177 @@ export async function getInventarioFisico(): Promise<{
   inventario: InventarioFisicoRow[]
   totales: { totalArticulos: number; valorTotalSoles: number; articulosEnAlerta: number }
 }> {
-  return withFastCache('inventario-fisico', 20, async () => {
-    const supabase = await createClient()
+  const profile = await getActiveUserProfile()
+  return withFastCache(
+    'inventario-fisico',
+    20,
+    async () => {
+      const supabase = await createClient()
 
-    const { data: invData, error } = await supabase
-    .from('inventario')
-    .select(`
-      id,
-      almacen_id,
-      producto_id,
-      stock_actual,
-      almacen:almacen_id (id, nombre),
-      producto:producto_id (id, sku, codigo_barras, nombre, costo, precio_soles, stock_minimo, activo, categoria:categoria_id (nombre))
-    `)
+      const [{ data: invData, error }, { data: activeProds }] = await Promise.all([
+        supabase
+          .from('inventario')
+          .select(`
+            id,
+            almacen_id,
+            producto_id,
+            stock_actual,
+            almacen:almacen_id (id, nombre),
+            producto:producto_id (id, sku, codigo_barras, nombre, costo, precio_soles, stock_minimo, activo, categoria:categoria_id (nombre))
+          `),
+        supabase
+          .from('productos')
+          .select('id, sku, codigo_barras, nombre, costo, precio_soles, stock, stock_minimo, categoria:categoria_id (nombre)')
+          .eq('activo', true),
+      ])
 
-  if (error || !invData || invData.length === 0) {
-    // Si la tabla inventario aún no tiene filas, consultamos productos
-    const { data: prods } = await supabase
-      .from('productos')
-      .select('id, sku, codigo_barras, nombre, costo, precio_soles, stock, stock_minimo, categoria:categoria_id (nombre)')
-      .eq('activo', true)
+      if (error || !invData || invData.length === 0) {
+        interface RawProdFallback {
+          id: string
+          sku?: string
+          codigo_barras?: string | null
+          nombre: string
+          costo?: number
+          precio_soles?: number
+          stock?: number
+          stock_minimo?: number
+          categoria?: { nombre?: string } | { nombre?: string }[]
+        }
 
-    interface RawProdFallback {
-      id: string
-      sku?: string
-      codigo_barras?: string | null
-      nombre: string
-      costo?: number
-      precio_soles?: number
-      stock?: number
-      stock_minimo?: number
-      categoria?: { nombre?: string } | { nombre?: string }[]
-    }
+        const prodsAsInventario: InventarioFisicoRow[] = ((activeProds || []) as RawProdFallback[]).map((p, idx: number) => {
+          const stock = Number(p.stock) || 0
+          const stockMin = Number(p.stock_minimo) || 0
+          const costo = Math.max(0, Number(p.costo) || 0)
+          const estado: InventarioFisicoRow['estado'] =
+            stock <= 0 ? 'CRITICO' : stock <= stockMin ? 'BAJO' : 'OPTIMO'
 
-    const prodsAsInventario: InventarioFisicoRow[] = ((prods || []) as RawProdFallback[]).map((p, idx: number) => {
-      const stock = Number(p.stock) || 0
-      const stockMin = Number(p.stock_minimo) || 0
-      const costo = Number(p.costo) > 0 ? Number(p.costo) : Number(p.precio_soles) || 0
-      const estado: InventarioFisicoRow['estado'] =
-        stock <= 0 ? 'CRITICO' : stock <= stockMin ? 'BAJO' : 'OPTIMO'
+          return {
+            id: `inv-${p.id || idx}`,
+            producto_id: p.id,
+            sku: p.sku || '',
+            codigo_barras: p.codigo_barras || null,
+            producto_nombre: p.nombre,
+            categoria: Array.isArray(p.categoria) ? p.categoria[0]?.nombre || 'General' : p.categoria?.nombre || 'General',
+            almacen_id: null,
+            almacen_nombre: 'Almacén Principal',
+            stock_actual: stock,
+            stock_minimo: stockMin,
+            costo_unitario: costo,
+            valor_total: Math.round(stock * costo * 100) / 100,
+            estado,
+          }
+        })
+
+        const valorTotal = prodsAsInventario.reduce((acc, cur) => acc + cur.valor_total, 0)
+        const enAlerta = prodsAsInventario.filter((i) => i.estado !== 'OPTIMO').length
+
+        return {
+          inventario: prodsAsInventario,
+          totales: {
+            totalArticulos: prodsAsInventario.reduce((acc, cur) => acc + cur.stock_actual, 0),
+            valorTotalSoles: Math.round(valorTotal * 100) / 100,
+            articulosEnAlerta: enAlerta,
+          },
+        }
+      }
+
+      interface RawInventarioQueryRow {
+        id: string
+        almacen_id?: string | null
+        producto_id: string
+        stock_actual?: number
+        producto?: {
+          sku?: string
+          codigo_barras?: string | null
+          nombre?: string
+          stock_minimo?: number
+          costo?: number
+          precio_soles?: number
+          activo?: boolean
+          categoria?: { nombre?: string } | { nombre?: string }[]
+        } | {
+          sku?: string
+          codigo_barras?: string | null
+          nombre?: string
+          stock_minimo?: number
+          costo?: number
+          precio_soles?: number
+          activo?: boolean
+          categoria?: { nombre?: string } | { nombre?: string }[]
+        }[]
+        almacen?: { id?: string; nombre?: string } | { id?: string; nombre?: string }[]
+      }
+
+      const activeInvData = (invData as RawInventarioQueryRow[]).filter((row) => {
+        const prod = Array.isArray(row.producto) ? row.producto[0] : row.producto
+        return prod?.activo !== false
+      })
+
+      const prodIdsConInventario = new Set(activeInvData.map((r) => r.producto_id))
+
+      const items: InventarioFisicoRow[] = activeInvData.map((row) => {
+        const prod = Array.isArray(row.producto) ? row.producto[0] || {} : row.producto || {}
+        const alm = Array.isArray(row.almacen) ? row.almacen[0] || {} : row.almacen || {}
+        const cat = Array.isArray(prod.categoria) ? prod.categoria[0]?.nombre || 'General' : prod.categoria?.nombre || 'General'
+
+        const stock = Number(row.stock_actual) || 0
+        const stockMin = Number(prod.stock_minimo) || 0
+        const costo = Math.max(0, Number(prod.costo) || 0)
+        const estado: InventarioFisicoRow['estado'] =
+          stock <= 0 ? 'CRITICO' : stock <= stockMin ? 'BAJO' : 'OPTIMO'
+
+        return {
+          id: row.id,
+          producto_id: row.producto_id,
+          sku: prod.sku || 'S/N',
+          codigo_barras: prod.codigo_barras || null,
+          producto_nombre: prod.nombre || 'Producto',
+          categoria: cat,
+          almacen_id: row.almacen_id || alm.id || null,
+          almacen_nombre: alm.nombre || 'Almacén Central',
+          stock_actual: stock,
+          stock_minimo: stockMin,
+          costo_unitario: costo,
+          valor_total: Math.round(stock * costo * 100) / 100,
+          estado,
+        }
+      })
+
+      // Incluir productos activos sin fila aún en inventario para evitar omisiones silenciosas
+      for (const p of (activeProds || []) as Array<Record<string, unknown>>) {
+        const id = String(p.id)
+        if (prodIdsConInventario.has(id)) continue
+        const catObj = Array.isArray(p.categoria) ? p.categoria[0] : p.categoria
+        const stockMin = Number(p.stock_minimo) || 0
+        const costo = Math.max(0, Number(p.costo) || 0)
+        items.push({
+          id: `sin-fila-${id}`,
+          producto_id: id,
+          sku: String(p.sku || 'S/N'),
+          codigo_barras: (p.codigo_barras as string | null) || null,
+          producto_nombre: String(p.nombre || 'Producto'),
+          categoria: (catObj as { nombre?: string } | null)?.nombre || 'General',
+          almacen_id: null,
+          almacen_nombre: 'Sin stock asignado',
+          stock_actual: 0,
+          stock_minimo: stockMin,
+          costo_unitario: costo,
+          valor_total: 0,
+          estado: 'CRITICO',
+        })
+      }
 
       return {
-        id: `inv-${p.id || idx}`,
-        producto_id: p.id,
-        sku: p.sku || '',
-        codigo_barras: p.codigo_barras || null,
-        producto_nombre: p.nombre,
-        categoria: Array.isArray(p.categoria) ? p.categoria[0]?.nombre || 'General' : p.categoria?.nombre || 'General',
-        almacen_id: null,
-        almacen_nombre: 'Almacén Principal',
-        stock_actual: stock,
-        stock_minimo: stockMin,
-        costo_unitario: costo,
-        valor_total: Math.round(stock * costo * 100) / 100,
-        estado,
+        inventario: items,
+        totales: {
+          totalArticulos: items.reduce((acc, cur) => acc + cur.stock_actual, 0),
+          valorTotalSoles: Math.round(items.reduce((acc, cur) => acc + cur.valor_total, 0) * 100) / 100,
+          articulosEnAlerta: items.filter((i) => i.estado !== 'OPTIMO').length,
+        },
       }
-    })
-
-    const valorTotal = prodsAsInventario.reduce((acc, cur) => acc + cur.valor_total, 0)
-    const enAlerta = prodsAsInventario.filter((i) => i.estado !== 'OPTIMO').length
-
-    return {
-      inventario: prodsAsInventario,
-      totales: {
-        totalArticulos: prodsAsInventario.reduce((acc, cur) => acc + cur.stock_actual, 0),
-        valorTotalSoles: Math.round(valorTotal * 100) / 100,
-        articulosEnAlerta: enAlerta,
-      },
-    }
-  }
-
-  interface RawInventarioQueryRow {
-    id: string
-    almacen_id?: string | null
-    producto_id: string
-    stock_actual?: number
-    producto?: {
-      sku?: string
-      codigo_barras?: string | null
-      nombre?: string
-      stock_minimo?: number
-      costo?: number
-      precio_soles?: number
-      activo?: boolean
-      categoria?: { nombre?: string } | { nombre?: string }[]
-    } | {
-      sku?: string
-      codigo_barras?: string | null
-      nombre?: string
-      stock_minimo?: number
-      costo?: number
-      precio_soles?: number
-      activo?: boolean
-      categoria?: { nombre?: string } | { nombre?: string }[]
-    }[]
-    almacen?: { id?: string; nombre?: string } | { id?: string; nombre?: string }[]
-  }
-
-  // Filtrar registros cuyo producto está desactivado
-  const activeInvData = (invData as RawInventarioQueryRow[]).filter((row) => {
-    const prod = Array.isArray(row.producto) ? row.producto[0] : row.producto
-    return prod?.activo !== false
-  })
-
-  const items: InventarioFisicoRow[] = activeInvData.map((row) => {
-    const prod = Array.isArray(row.producto) ? row.producto[0] || {} : row.producto || {}
-    const alm = Array.isArray(row.almacen) ? row.almacen[0] || {} : row.almacen || {}
-    const cat = Array.isArray(prod.categoria) ? prod.categoria[0]?.nombre || 'General' : prod.categoria?.nombre || 'General'
-
-    const stock = Number(row.stock_actual) || 0
-    const stockMin = Number(prod.stock_minimo) || 5
-    const costo = Number(prod.costo) > 0 ? Number(prod.costo) : Number(prod.precio_soles) || 0
-    const estado: InventarioFisicoRow['estado'] =
-      stock <= 0 ? 'CRITICO' : stock <= stockMin ? 'BAJO' : 'OPTIMO'
-
-    return {
-      id: row.id,
-      producto_id: row.producto_id,
-      sku: prod.sku || 'S/N',
-      codigo_barras: prod.codigo_barras || null,
-      producto_nombre: prod.nombre || 'Producto',
-      categoria: cat,
-      almacen_id: row.almacen_id || alm.id || null,
-      almacen_nombre: alm.nombre || 'Almacén Central',
-      stock_actual: stock,
-      stock_minimo: stockMin,
-      costo_unitario: costo,
-      valor_total: Math.round(stock * costo * 100) / 100,
-      estado,
-    }
-  })
-
-    return {
-      inventario: items,
-      totales: {
-        totalArticulos: items.reduce((acc, cur) => acc + cur.stock_actual, 0),
-        valorTotalSoles: Math.round(items.reduce((acc, cur) => acc + cur.valor_total, 0) * 100) / 100,
-        articulosEnAlerta: items.filter((i) => i.estado !== 'OPTIMO').length,
-      },
-    }
-  })
+    },
+    profile?.negocio_id
+  )
 }
 
 // ==========================================
@@ -179,34 +211,42 @@ export interface CategoriaDetailRow {
 }
 
 export async function getCategoriasList(): Promise<CategoriaDetailRow[]> {
-  return withFastCache('categorias-list', 30, async () => {
-    const supabase = await createClient()
+  const profile = await getActiveUserProfile()
+  return withFastCache(
+    'categorias-list',
+    30,
+    async () => {
+      const supabase = await createClient()
 
-    const { data: categorias } = await supabase
-      .from('categoria')
-      .select('id, nombre, descripcion, activo, productos:productos (id)')
-      .order('nombre')
+      const { data: categorias } = await supabase
+        .from('categoria')
+        .select('id, nombre, descripcion, activo, productos:productos (id, activo)')
+        .order('nombre')
 
-    if (!categorias || categorias.length === 0) {
-      return []
-    }
+      if (!categorias || categorias.length === 0) {
+        return []
+      }
 
-    interface RawCatDb {
-      id: string
-      nombre: string
-      descripcion: string | null
-      activo: boolean
-      productos?: { id: string }[]
-    }
+      interface RawCatDb {
+        id: string
+        nombre: string
+        descripcion: string | null
+        activo: boolean
+        productos?: { id: string; activo?: boolean }[]
+      }
 
-    return (categorias as RawCatDb[]).map((c) => ({
-      id: c.id,
-      nombre: c.nombre,
-      descripcion: c.descripcion,
-      activo: c.activo,
-      productos_count: Array.isArray(c.productos) ? c.productos.length : 0,
-    }))
-  })
+      return (categorias as RawCatDb[]).map((c) => ({
+        id: c.id,
+        nombre: c.nombre,
+        descripcion: c.descripcion,
+        activo: c.activo,
+        productos_count: Array.isArray(c.productos)
+          ? c.productos.filter((p) => p.activo !== false).length
+          : 0,
+      }))
+    },
+    profile?.negocio_id
+  )
 }
 
 // ==========================================
@@ -218,58 +258,64 @@ export interface VentaRow {
   cliente_nombre: string
   vendedor_nombre: string
   total: number
-  estado: 'PENDIENTE' | 'PAGADA' | 'ANULADA'
+  estado: 'PENDIENTE' | 'PAGADA' | 'ANULADA' | 'DEVOLUCION_PARCIAL'
   fecha: string
 }
 
 export async function getVentasList(): Promise<VentaRow[]> {
-  return withFastCache('ventas-list', 20, async () => {
-    const supabase = await createClient()
+  const profile = await getActiveUserProfile()
+  return withFastCache(
+    'ventas-list',
+    20,
+    async () => {
+      const supabase = await createClient()
 
-    const { data: ventas } = await supabase
-      .from('venta')
-      .select(`
-        id,
-        serie,
-        correlativo,
-        total,
-        estado,
-        created_at,
-        cliente:cliente_id (nombre_o_razon_social),
-        usuario:usuario_id (nombre_completo)
-      `)
-      .order('created_at', { ascending: false })
-      .limit(50)
+      const { data: ventas } = await supabase
+        .from('venta')
+        .select(`
+          id,
+          serie,
+          correlativo,
+          total,
+          estado,
+          created_at,
+          cliente:cliente_id (nombre_o_razon_social),
+          usuario:usuario_id (nombre_completo)
+        `)
+        .order('created_at', { ascending: false })
+        .limit(100)
 
-    if (!ventas || ventas.length === 0) {
-      return []
-    }
+      if (!ventas || ventas.length === 0) {
+        return []
+      }
 
-    interface RawVentaDb {
-      id: string
-      serie: string
-      correlativo: number
-      total: number
-      estado: string
-      created_at: string
-      cliente?: { nombre_o_razon_social?: string } | { nombre_o_razon_social?: string }[]
-      usuario?: { nombre_completo?: string } | { nombre_completo?: string }[]
-    }
+      interface RawVentaDb {
+        id: string
+        serie: string
+        correlativo: number
+        total: number
+        estado: string
+        created_at: string
+        cliente?: { nombre_o_razon_social?: string } | { nombre_o_razon_social?: string }[]
+        usuario?: { nombre_completo?: string } | { nombre_completo?: string }[]
+      }
 
-    return (ventas as RawVentaDb[]).map((v) => ({
-      id: v.id,
-      numero_comprobante: `${v.serie}-${String(v.correlativo).padStart(8, '0')}`,
-      cliente_nombre: Array.isArray(v.cliente)
-        ? v.cliente[0]?.nombre_o_razon_social || 'Cliente General'
-        : v.cliente?.nombre_o_razon_social || 'Cliente General',
-      vendedor_nombre: Array.isArray(v.usuario)
-        ? v.usuario[0]?.nombre_completo || 'Vendedor'
-        : v.usuario?.nombre_completo || 'Vendedor',
-      total: Number(v.total) || 0,
-      estado: v.estado as VentaRow['estado'],
-      fecha: v.created_at,
-    }))
-  })
+      return (ventas as RawVentaDb[]).map((v) => ({
+        id: v.id,
+        numero_comprobante: `${v.serie}-${String(v.correlativo).padStart(8, '0')}`,
+        cliente_nombre: Array.isArray(v.cliente)
+          ? v.cliente[0]?.nombre_o_razon_social || 'Cliente General'
+          : v.cliente?.nombre_o_razon_social || 'Cliente General',
+        vendedor_nombre: Array.isArray(v.usuario)
+          ? v.usuario[0]?.nombre_completo || 'Vendedor'
+          : v.usuario?.nombre_completo || 'Vendedor',
+        total: Number(v.total) || 0,
+        estado: v.estado as VentaRow['estado'],
+        fecha: v.created_at,
+      }))
+    },
+    profile?.negocio_id
+  )
 }
 
 // ==========================================
@@ -479,51 +525,56 @@ export async function getUsuariosList(): Promise<UsuarioRow[]> {
 export interface AuditoriaRow {
   id: string
   tabla: string
-  accion: 'INSERT' | 'UPDATE' | 'DELETE'
+  accion: string
   registro_id: string
   usuario_nombre: string
   created_at: string
 }
 
 export async function getAuditoriaList(): Promise<AuditoriaRow[]> {
-  return withFastCache('auditoria-list', 20, async () => {
-    const supabase = await createClient()
+  const profile = await getActiveUserProfile()
+  if (!profile || profile.rol !== 'admin') return []
 
-    // auditoria.usuario_id referencia auth.users (no public.usuarios),
-    // PostgREST no puede hacer join directo a auth.users → fetch separado.
-    const { data: auditoria } = await supabase
-      .from('auditoria')
-      .select('id, tabla, accion, registro_id, created_at, usuario_id')
-      .order('created_at', { ascending: false })
-      .limit(50)
+  return withFastCache(
+    'auditoria-list',
+    20,
+    async () => {
+      const supabase = await createClient()
 
-    if (!auditoria || auditoria.length === 0) {
-      return []
-    }
+      const { data: auditoria } = await supabase
+        .from('auditoria')
+        .select('id, tabla, accion, registro_id, created_at, usuario_id')
+        .order('created_at', { ascending: false })
+        .limit(100)
 
-    // Recoger IDs únicos para buscar nombres en public.usuarios
-    const usuarioIds = [...new Set(auditoria.map((a) => a.usuario_id).filter(Boolean))] as string[]
-
-    const nombreMap: Record<string, string> = {}
-    if (usuarioIds.length > 0) {
-      const { data: usuarios } = await supabase
-        .from('usuarios')
-        .select('id, nombre_completo')
-        .in('id', usuarioIds)
-      for (const u of usuarios ?? []) {
-        if (u.id) nombreMap[u.id] = u.nombre_completo ?? 'Usuario'
+      if (!auditoria || auditoria.length === 0) {
+        return []
       }
-    }
 
-    return auditoria.map((a) => ({
-      id: a.id,
-      tabla: a.tabla,
-      accion: a.accion as AuditoriaRow['accion'],
-      registro_id: a.registro_id ?? '',
-      usuario_nombre: a.usuario_id ? (nombreMap[a.usuario_id] ?? 'Sistema') : 'Sistema',
-      created_at: a.created_at,
-    }))
-  })
+      const usuarioIds = [...new Set(auditoria.map((a) => a.usuario_id).filter(Boolean))] as string[]
+
+      const nombreMap: Record<string, string> = {}
+      if (usuarioIds.length > 0) {
+        const { data: usuarios } = await supabase
+          .from('usuarios')
+          .select('id, nombre_completo')
+          .in('id', usuarioIds)
+        for (const u of usuarios ?? []) {
+          if (u.id) nombreMap[u.id] = u.nombre_completo ?? 'Usuario'
+        }
+      }
+
+      return auditoria.map((a) => ({
+        id: a.id,
+        tabla: a.tabla,
+        accion: a.accion,
+        registro_id: a.registro_id ?? '',
+        usuario_nombre: a.usuario_id ? (nombreMap[a.usuario_id] ?? 'Sistema') : 'Sistema',
+        created_at: a.created_at,
+      }))
+    },
+    profile.negocio_id
+  )
 }
 
 // ==========================================
@@ -559,53 +610,60 @@ export interface SesionConteoCiego {
 }
 
 export async function getSesionesConteoCiego(): Promise<SesionConteoCiego[]> {
-  return withFastCache('sesiones-conteo-ciego', 15, async () => {
-    const supabase = await createClient()
+  const profile = await getActiveUserProfile()
+  if (!profile || profile.rol !== 'admin') return []
 
-    const { data: eventos } = await supabase
-      .from('auditoria')
-      .select('id, registro_id, accion, datos_nuevos, created_at')
-      .eq('tabla', 'conteo_ciego')
-      .order('created_at', { ascending: false })
-      .limit(60)
+  return withFastCache(
+    'sesiones-conteo-ciego',
+    15,
+    async () => {
+      const supabase = await createClient()
 
-    if (!eventos || eventos.length === 0) return []
+      const { data: eventos } = await supabase
+        .from('auditoria')
+        .select('id, registro_id, accion, datos_nuevos, created_at')
+        .eq('tabla', 'conteo_ciego')
+        .order('created_at', { ascending: false })
+        .limit(120)
 
-    const sesionesMap = new Map<string, SesionConteoCiego>()
+      if (!eventos || eventos.length === 0) return []
 
-    for (const ev of eventos) {
-      const payload = ev.datos_nuevos as Partial<SesionConteoCiego> | null
-      const sesionId = ev.registro_id || payload?.sesion_id
-      if (!sesionId || !payload) continue
+      const sesionesMap = new Map<string, SesionConteoCiego>()
 
-      // Como los eventos están ordenados DESC, el primero por registro_id refleja el estado más reciente
-      if (!sesionesMap.has(sesionId)) {
-        const estado: SesionConteoCiego['estado'] =
-          ev.accion === 'CONTEO_CIEGO_APROBADO'
-            ? 'APROBADO'
-            : ev.accion === 'CONTEO_CIEGO_RECHAZADO'
-              ? 'RECHAZADO'
-              : 'PENDIENTE'
+      for (const ev of eventos) {
+        const payload = ev.datos_nuevos as Partial<SesionConteoCiego> | null
+        const sesionId = ev.registro_id || payload?.sesion_id
+        if (!sesionId || !payload) continue
 
-        sesionesMap.set(sesionId, {
-          sesion_id: sesionId,
-          estado,
-          motivo: payload.motivo || 'Auditoría física ciega',
-          almacen_id: payload.almacen_id || null,
-          almacen_nombre: payload.almacen_nombre || 'Almacén Principal',
-          operario_nombre: payload.operario_nombre || 'Operario',
-          revisor_nombre: payload.revisor_nombre,
-          fecha_envio: payload.fecha_envio || ev.created_at,
-          fecha_resolucion: estado !== 'PENDIENTE' ? ev.created_at : undefined,
-          total_contados: Number(payload.total_contados) || 0,
-          total_con_diferencia: Number(payload.total_con_diferencia) || 0,
-          faltante_soles: Number(payload.faltante_soles) || 0,
-          sobrante_soles: Number(payload.sobrante_soles) || 0,
-          detalles: Array.isArray(payload.detalles) ? payload.detalles : [],
-        })
+        if (!sesionesMap.has(sesionId)) {
+          const estado: SesionConteoCiego['estado'] =
+            ev.accion === 'CONTEO_CIEGO_APROBADO'
+              ? 'APROBADO'
+              : ev.accion === 'CONTEO_CIEGO_RECHAZADO'
+                ? 'RECHAZADO'
+                : 'PENDIENTE'
+
+          sesionesMap.set(sesionId, {
+            sesion_id: sesionId,
+            estado,
+            motivo: payload.motivo || 'Auditoría física ciega',
+            almacen_id: payload.almacen_id || null,
+            almacen_nombre: payload.almacen_nombre || 'Almacén Principal',
+            operario_nombre: payload.operario_nombre || 'Operario',
+            revisor_nombre: payload.revisor_nombre,
+            fecha_envio: payload.fecha_envio || ev.created_at,
+            fecha_resolucion: estado !== 'PENDIENTE' ? ev.created_at : undefined,
+            total_contados: Number(payload.total_contados) || 0,
+            total_con_diferencia: Number(payload.total_con_diferencia) || 0,
+            faltante_soles: Number(payload.faltante_soles) || 0,
+            sobrante_soles: Number(payload.sobrante_soles) || 0,
+            detalles: Array.isArray(payload.detalles) ? payload.detalles : [],
+          })
+        }
       }
-    }
 
-    return Array.from(sesionesMap.values())
-  })
+      return Array.from(sesionesMap.values())
+    },
+    profile.negocio_id
+  )
 }

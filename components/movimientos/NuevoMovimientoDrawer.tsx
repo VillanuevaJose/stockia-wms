@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { X, Plus, Trash2, Loader2, AlertTriangle, CheckCircle2 } from '../ui/icons'
 import { registrarMovimientoAction } from '../../lib/actions/movimientos'
 
@@ -9,6 +10,7 @@ interface Props {
   onClose: () => void
   productos: { id: string; nombre: string; sku: string; stock: number }[]
   almacenes: { id: string; nombre: string }[]
+  stockPorAlmacen?: Record<string, Record<string, number>>
 }
 
 export function NuevoMovimientoDrawer({
@@ -16,7 +18,9 @@ export function NuevoMovimientoDrawer({
   onClose,
   productos,
   almacenes,
+  stockPorAlmacen,
 }: Props) {
+  const router = useRouter()
   const [tipo, setTipo] = useState<'ENTRADA' | 'SALIDA' | 'AJUSTE' | 'TRANSFERENCIA'>('ENTRADA')
   const [subtipoAjuste, setSubtipoAjuste] = useState<'SOBRANTE' | 'MERMA'>('MERMA')
   const [motivo, setMotivo] = useState('')
@@ -32,7 +36,30 @@ export function NuevoMovimientoDrawer({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [success, setSuccess] = useState(false)
 
+  useEffect(() => {
+    if (!isOpen) return
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleEsc)
+    return () => window.removeEventListener('keydown', handleEsc)
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
+
+  const getStockProducto = (prodId: string, globalStock: number) => {
+    if (!stockPorAlmacen || !almacenOrigenId) return globalStock
+    return stockPorAlmacen[almacenOrigenId]?.[prodId] ?? 0
+  }
+
+  const handleClose = () => {
+    setErrorMsg(null)
+    setFieldErrors({})
+    setSuccess(false)
+    setMotivo('')
+    setLineas([{ producto_id: productos[0]?.id || '', cantidad: 1 }])
+    onClose()
+  }
 
   const handleMotivoChange = (val: string) => {
     setMotivo(val)
@@ -52,8 +79,9 @@ export function NuevoMovimientoDrawer({
   }
 
   const handleCantidadChange = (index: number, cant: number) => {
+    const safeCant = Number.isFinite(cant) && cant > 0 ? cant : 0.01
     setLineas((prev) =>
-      prev.map((l, i) => (i === index ? { ...l, cantidad: Math.max(1, cant) } : l))
+      prev.map((l, i) => (i === index ? { ...l, cantidad: safeCant } : l))
     )
   }
 
@@ -121,27 +149,34 @@ export function NuevoMovimientoDrawer({
         setErrorMsg(res.error || 'Error al registrar el movimiento.')
       } else {
         setSuccess(true)
+        router.refresh()
         setTimeout(() => {
-          onClose()
-        }, 1200)
+          handleClose()
+        }, 900)
       }
     })
   }
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-xs animate-fade-in">
-      <div className="w-full max-w-xl bg-white h-full shadow-2xl border-l border-[#E7E5DF] flex flex-col justify-between p-6 overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="nuevo-movimiento-title"
+        className="w-full max-w-xl bg-white h-full shadow-2xl border-l border-[#E7E5DF] flex flex-col justify-between p-6 overflow-y-auto"
+      >
         <div>
           <div className="flex items-center justify-between pb-4 border-b border-[#E7E5DF]">
             <div>
-              <h2 className="text-[18px] font-bold text-[#16201C]">Registrar Movimiento</h2>
+              <h2 id="nuevo-movimiento-title" className="text-[18px] font-bold text-[#16201C]">Registrar Movimiento</h2>
               <p className="text-[12px] text-[#6B7A72]">
                 Entrada, salida, ajuste con motivo auditado o transferencia entre sedes.
               </p>
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
+              aria-label="Cerrar panel"
               className="p-1 rounded-[4px] text-[#6B7A72] hover:text-[#16201C] hover:bg-[#FAFAF7]"
             >
               <X size={16} />
@@ -351,7 +386,7 @@ export function NuevoMovimientoDrawer({
                         >
                           {productos.map((p) => (
                             <option key={p.id} value={p.id}>
-                              {p.sku} - {p.nombre} (Stock: {p.stock})
+                              {p.sku} - {p.nombre} (Stock sede: {getStockProducto(p.id, p.stock)})
                             </option>
                           ))}
                         </select>
@@ -360,11 +395,12 @@ export function NuevoMovimientoDrawer({
                       <div className="col-span-3">
                         <input
                           type="number"
-                          min="1"
+                          min="0.01"
+                          step="any"
                           placeholder="Cantidad"
                           value={linea.cantidad}
                           onChange={(e) => handleCantidadChange(idx, Number(e.target.value))}
-                          className="w-full rounded-[4px] border border-[#E7E5DF] bg-white px-2 py-1 text-[12px] font-mono tabular-nums text-[#16201C]"
+                          className="w-full rounded-[4px] border border-[#E7E5DF] bg-white px-2 py-1 text-[12px] font-sans tabular-nums text-[#16201C]"
                         />
                       </div>
 
@@ -389,7 +425,7 @@ export function NuevoMovimientoDrawer({
         <div className="pt-4 border-t border-[#E7E5DF] flex items-center justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="px-3 py-1.5 rounded-[6px] border border-[#E7E5DF] text-[13px] text-[#16201C] hover:bg-[#FAFAF7]"
           >
             Cancelar

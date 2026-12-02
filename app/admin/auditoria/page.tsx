@@ -1,3 +1,5 @@
+import { redirect } from 'next/navigation'
+import { getActiveUserProfile } from '../../../lib/auth'
 import { getAuditoriaList } from '../../../lib/queries/operaciones'
 import { getAnomaliasOperativas } from '../../../lib/queries/anomalias'
 import { ShieldCheck } from '../../../components/ui/icons'
@@ -6,6 +8,12 @@ import { DetectorAnomaliasPanel } from '../../../components/auditoria/DetectorAn
 export const dynamic = 'force-dynamic'
 
 export default async function AuditoriaPage() {
+  const profile = await getActiveUserProfile()
+  if (!profile) redirect('/login')
+  if (profile.rol !== 'admin') {
+    redirect(profile.rol === 'vendedor' ? '/vendedor' : '/admin')
+  }
+
   const [logs, reporteAnomalias] = await Promise.all([
     getAuditoriaList(),
     getAnomaliasOperativas(),
@@ -15,6 +23,7 @@ export default async function AuditoriaPage() {
     switch (accion) {
       case 'INSERT':
       case 'CONTEO_CIEGO_APROBADO':
+      case 'DEVOLUCION_EMITIDA':
         return 'text-[#2A7A4C]'
       case 'UPDATE':
       case 'CONTEO_CIEGO_PENDIENTE':
@@ -29,7 +38,6 @@ export default async function AuditoriaPage() {
 
   return (
     <div className="space-y-6 ops-fade-in font-sans">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#E7E5DF] pb-4">
         <div>
           <h1 className="text-[28px] font-bold text-[#16201C] tracking-tight flex items-center gap-2 leading-[1.15]">
@@ -46,10 +54,8 @@ export default async function AuditoriaPage() {
         </div>
       </div>
 
-      {/* Detector de Stock Fantasma y Anomalías */}
       <DetectorAnomaliasPanel reporte={reporteAnomalias} />
 
-      {/* Tabla Auditoría Inmutable */}
       <div className="bg-white rounded-[8px] border border-[#E7E5DF] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
@@ -88,7 +94,7 @@ export default async function AuditoriaPage() {
                       {log.usuario_nombre}
                     </td>
                     <td className="py-2.5 px-3.5 text-right text-[#6B7A72] whitespace-nowrap tabular-nums">
-                      {new Date(log.created_at).toLocaleString('es-PE')}
+                      {new Date(log.created_at).toLocaleString('es-PE', { timeZone: 'America/Lima' })}
                     </td>
                   </tr>
                 ))

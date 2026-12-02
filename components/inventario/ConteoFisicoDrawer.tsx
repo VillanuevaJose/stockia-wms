@@ -28,7 +28,7 @@ export interface ProductoConteoCiego {
   producto_nombre: string
   categoria: string
   almacen_id: string | null
-  almacen_nombre: string
+  almacen_nombre?: string
 }
 
 interface Props {
@@ -55,14 +55,36 @@ export function ConteoFisicoDrawer({ productos, almacenes = [], userRole }: Prop
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
 
-  // Productos filtrados por sede (cuando hay registros ligados al almacén seleccionado)
+  // Productos únicos para el almacén seleccionado (sin mezclar duplicados de otras sedes)
   const productosDeSede = useMemo(() => {
-    if (!selectedAlmacenId) return productos
-    const deSede = productos.filter(
-      (p) => !p.almacen_id || p.almacen_id === selectedAlmacenId
-    )
-    return deSede.length > 0 ? deSede : productos
+    const porSede = selectedAlmacenId
+      ? productos.filter((p) => !p.almacen_id || p.almacen_id === selectedAlmacenId)
+      : productos
+    const origen = porSede.length > 0 ? porSede : productos
+    const vistos = new Set<string>()
+    return origen.filter((p) => {
+      if (vistos.has(p.producto_id)) return false
+      vistos.add(p.producto_id)
+      return true
+    })
   }, [productos, selectedAlmacenId])
+
+  const handleAlmacenChange = (nextAlmacenId: string) => {
+    if (nextAlmacenId === selectedAlmacenId) return
+    if (Object.keys(conteos).length > 0) {
+      const confirmar = window.confirm(
+        'Al cambiar de sede se limpiarán las cantidades ingresadas en la sede actual. ¿Deseas continuar?'
+      )
+      if (!confirmar) return
+    }
+    setSelectedAlmacenId(nextAlmacenId)
+    setConteos({})
+    setConciliacion(null)
+    setEtapa('CONTEO')
+    setScanNotice(null)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+  }
 
   const categorias = useMemo(() => {
     const set = new Set(productosDeSede.map((p) => p.categoria))
@@ -308,7 +330,7 @@ export function ConteoFisicoDrawer({ productos, almacenes = [], userRole }: Prop
                     {almacenes.length > 0 && (
                       <select
                         value={selectedAlmacenId}
-                        onChange={(e) => setSelectedAlmacenId(e.target.value)}
+                        onChange={(e) => handleAlmacenChange(e.target.value)}
                         aria-label="Seleccionar almacén"
                         className="rounded-[6px] border border-[#E7E5DF] bg-white px-2.5 py-1.5 text-[12px] text-[#16201C] focus:outline-none focus:border-[#E8A33D]"
                       >
@@ -434,8 +456,12 @@ export function ConteoFisicoDrawer({ productos, almacenes = [], userRole }: Prop
                             </div>
                             <div className="text-[11px] text-[#6B7A72] mt-1 flex items-center gap-2">
                               <span>{item.categoria}</span>
-                              <span>·</span>
-                              <span>{item.almacen_nombre}</span>
+                              {item.almacen_nombre && (
+                                <>
+                                  <span>·</span>
+                                  <span>{item.almacen_nombre}</span>
+                                </>
+                              )}
                               {item.codigo_barras && (
                                 <>
                                   <span>·</span>

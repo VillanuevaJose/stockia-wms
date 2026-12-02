@@ -18,12 +18,14 @@ export function RevisionConteosCiegos({ sesiones }: RevisionConteosCiegosProps) 
   const [expandedId, setExpandedId] = useState<string | null>(
     sesiones.find((s) => s.estado === 'PENDIENTE')?.sesion_id || null
   )
+  const [verTodas, setVerTodas] = useState(false)
   const [isPending, startTransition] = useTransition()
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   if (sesiones.length === 0) return null
 
   const pendientesCount = sesiones.filter((s) => s.estado === 'PENDIENTE').length
+  const sesionesVisibles = verTodas ? sesiones : sesiones.slice(0, 6)
 
   const handleAprobar = (sesion: SesionConteoCiego) => {
     const ajustes = sesion.detalles
@@ -130,7 +132,7 @@ export function RevisionConteosCiegos({ sesiones }: RevisionConteosCiegosProps) 
       )}
 
       <div className="divide-y divide-[#E7E5DF]">
-        {sesiones.slice(0, 6).map((ses) => {
+        {sesionesVisibles.map((ses) => {
           const isExpanded = expandedId === ses.sesion_id
           return (
             <div key={ses.sesion_id} className="p-4">
@@ -173,7 +175,7 @@ export function RevisionConteosCiegos({ sesiones }: RevisionConteosCiegosProps) 
                     </div>
                     <p className="text-[11px] text-[#6B7A72] mt-0.5 tabular-nums">
                       Operario: {ses.operario_nombre} · {ses.almacen_nombre} ·{' '}
-                      {new Date(ses.fecha_envio).toLocaleString('es-PE')}
+                      {new Date(ses.fecha_envio).toLocaleString('es-PE', { timeZone: 'America/Lima' })}
                     </p>
                   </div>
                 </button>
@@ -260,6 +262,20 @@ export function RevisionConteosCiegos({ sesiones }: RevisionConteosCiegosProps) 
           )
         })}
       </div>
+
+      {sesiones.length > 6 && (
+        <div className="px-4 py-2.5 bg-[#FAFAF7] border-t border-[#E7E5DF] text-center">
+          <button
+            type="button"
+            onClick={() => setVerTodas((prev) => !prev)}
+            className="text-[12px] font-medium text-[#16201C] hover:underline cursor-pointer"
+          >
+            {verTodas
+              ? 'Mostrar solo las 6 más recientes'
+              : `Ver todas las sesiones registradas (${sesiones.length})`}
+          </button>
+        </div>
+      )}
     </section>
   )
 }

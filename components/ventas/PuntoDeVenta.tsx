@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useTransition, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useState, useTransition, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   Search,
   ShoppingCart,
@@ -14,6 +15,7 @@ import {
   Camera,
   Calculator,
   Banknote,
+  X,
 } from '../ui/icons'
 import {
   buscarProductosParaVentaAction,
@@ -25,9 +27,11 @@ import {
 import {
   enqueueOfflineSale,
   getOfflineSalesQueue,
+  loadCatalogSnapshot,
   markOfflineSaleError,
   removeOfflineSale,
   saveCatalogSnapshot,
+  type OfflineSaleEntry,
 } from '../../lib/offline/pos-queue'
 import { PosCameraModal, PosArqueoCajaModal, PosVentaExitosa } from './pos'
 
@@ -62,27 +66,50 @@ interface CartItem extends ProductoItem {
   cantidad: number
 }
 
+interface ClientePosOption {
+  id: string
+  nombre_o_razon_social: string
+  tipo_documento: string
+  numero_documento: string
+}
+
 interface Props {
   hasCulqiConfigured?: boolean
+  isCulqiSandbox?: boolean
   initialProductos?: ProductoItem[]
   sedeNombre?: string | null
   almacenes?: { id: string; nombre: string; es_principal: boolean }[]
   stockPorAlmacen?: Record<string, Record<string, number>>
   initialAlmacenId?: string
+  clientes?: ClientePosOption[]
+  politicaReembolso?: {
+    dias: number
+    exigirSellado: boolean
+    texto: string | null
+  }
   esAdmin?: boolean
 }
 
 export function PuntoDeVenta({
   hasCulqiConfigured = false,
+  isCulqiSandbox = true,
   initialProductos = [],
   sedeNombre = null,
   almacenes = [],
   stockPorAlmacen,
   initialAlmacenId = '',
+  clientes = [],
+  politicaReembolso,
 }: Props) {
+  const router = useRouter()
+  const syncLockRef = useRef(false)
   const [selectedAlmacenId, setSelectedAlmacenId] = useState<string>(
     initialAlmacenId || almacenes[0]?.id || ''
   )
+  const [serie, setSerie] = useState<'B001' | 'F001'>('B001')
+  const [selectedClienteId, setSelectedClienteId] = useState<string>('')
+  const [offlineFallbackCatalog, setOfflineFallbackCatalog] = useState<ProductoItem[]>([])
+  const [localSoldDeltas, setLocalSoldDeltas] = useState<Record<string, Record<string, number>>>({})
   const [query, setQuery] = useState('')
   const [searchResults, setSearchResults] = useState<ProductoItem[]>([])
   const [carrito, setCarrito] = useState<CartItem[]>([])
@@ -90,9 +117,10 @@ export function PuntoDeVenta({
   const [montoRecibido, setMontoRecibido] = useState<string>('')
   const [scannedFeedback, setScannedFeedback] = useState<string | null>(null)
 
-  // Modales de Cámara y Arqueo
+  // Modales de Cámara, Arqueo y Cola Offline
   const [isCameraOpen, setIsCameraOpen] = useState(false)
   const [isArqueoOpen, setIsArqueoOpen] = useState(false)
+  const [isQueueOpen, setIsQueueOpen] = useState(false)
   const [resumenCaja, setResumenCaja] = useState<ResumenCaja | null>(null)
   const [isLoadingResumen, startResumenTransition] = useTransition()
   const [soloConStock, setSoloConStock] = useState<boolean>(true)
@@ -107,58 +135,86 @@ export function PuntoDeVenta({
     getOnlineSnapshot,
     getServerOnlineSnapshot
   )
-  const [pendingOfflineCount, setPendingOfflineCount] = useState(0)
+  const [offlineQueue, setOfflineQueue] = useState<OfflineSaleEntry[]>([])
   const [isSyncingOffline, setIsSyncingOffline] = useState(false)
   const [syncNotice, setSyncNotice] = useState<string | null>(null)
 
-  const sincronizarColaOffline = useCallback(async () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+  const pendingOfflineCount = offlineQueue.length
+  const offlineErrorCount = offlineQueue.filter((q) => q.estado === 'ERROR').length
+
+  const refreshQueueState = useCallback(async () => {
     const queue = await getOfflineSalesQueue()
-    setPendingOfflineCount(queue.length)
-    if (queue.length === 0) return
-
-    setIsSyncingOffline(true)
-    let sincronizadas = 0
-    for (const sale of queue) {
-      try {
-        const res = await registrarVentaAction({
-          almacen_id: sale.almacen_id,
-          metodo_pago: sale.metodo_pago,
-          items: sale.items.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad })),
-          culqi_charge_id: sale.culqi_charge_id,
-          idempotency_key: sale.idempotency_key,
-        })
-        if (res.success) {
-          await removeOfflineSale(sale.idempotency_key)
-          sincronizadas++
-        } else {
-          await markOfflineSaleError(sale.idempotency_key, res.error || 'Error de sincronización')
-        }
-      } catch {
-        // Detener si se pierde red a mitad de sincronización
-        break
-      }
-    }
-
-    const restantes = await getOfflineSalesQueue()
-    setPendingOfflineCount(restantes.length)
-    setIsSyncingOffline(false)
-
-    if (sincronizadas > 0) {
-      setSyncNotice(
-        `${sincronizadas} ${sincronizadas === 1 ? 'venta offline sincronizada' : 'ventas offline sincronizadas'} con el servidor.`
-      )
-      setTimeout(() => setSyncNotice(null), 5000)
-    }
+    setOfflineQueue(queue)
+    return queue
   }, [])
 
-  // Guardar catálogo offline en IndexedDB y sincronizar pendientes al reconectar
+  const sincronizarColaOffline = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return
+    if (syncLockRef.current) return
+    syncLockRef.current = true
+
+    try {
+      const queue = await getOfflineSalesQueue()
+      setOfflineQueue(queue)
+      if (queue.length === 0) return
+
+      setIsSyncingOffline(true)
+      let sincronizadas = 0
+      for (const sale of queue) {
+        try {
+          const res = await registrarVentaAction({
+            almacen_id: sale.almacen_id,
+            cliente_id: sale.cliente_id || null,
+            serie: sale.serie || 'B001',
+            metodo_pago: sale.metodo_pago,
+            items: sale.items.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad })),
+            culqi_charge_id: sale.culqi_charge_id,
+            idempotency_key: sale.idempotency_key,
+          })
+          if (res.success) {
+            await removeOfflineSale(sale.idempotency_key)
+            sincronizadas++
+          } else {
+            await markOfflineSaleError(sale.idempotency_key, res.error || 'Error de sincronización')
+          }
+        } catch {
+          break
+        }
+      }
+
+      const restantes = await getOfflineSalesQueue()
+      setOfflineQueue(restantes)
+      setIsSyncingOffline(false)
+
+      if (sincronizadas > 0) {
+        setLocalSoldDeltas({})
+        setSyncNotice(
+          `${sincronizadas} ${sincronizadas === 1 ? 'venta offline sincronizada' : 'ventas offline sincronizadas'} con el servidor.`
+        )
+        router.refresh()
+        setTimeout(() => setSyncNotice(null), 5000)
+      }
+    } finally {
+      syncLockRef.current = false
+      setIsSyncingOffline(false)
+    }
+  }, [router])
+
+  // Guardar catálogo offline en IndexedDB (o cargarlo como respaldo) y sincronizar pendientes al reconectar
   useEffect(() => {
+    let cancelled = false
+
     if (initialProductos.length > 0) {
       void saveCatalogSnapshot(initialProductos)
+    } else {
+      void loadCatalogSnapshot().then((snap) => {
+        if (!cancelled && snap.length > 0) setOfflineFallbackCatalog(snap)
+      })
     }
+
     void getOfflineSalesQueue().then((q) => {
-      setPendingOfflineCount(q.length)
+      if (cancelled) return
+      setOfflineQueue(q)
       if (q.length > 0 && navigator.onLine) {
         void sincronizarColaOffline()
       }
@@ -168,29 +224,51 @@ export function PuntoDeVenta({
       void sincronizarColaOffline()
     }
     window.addEventListener('online', onReconnect)
-    return () => window.removeEventListener('online', onReconnect)
+    return () => {
+      cancelled = true
+      window.removeEventListener('online', onReconnect)
+    }
   }, [initialProductos, sincronizarColaOffline])
 
-  // Catálogo dinámico reflejando el stock exacto de la sede seleccionada (con fallback local si está offline)
+  // Descuentos de stock locales pendientes (ventas online recientes + cola offline sin sincronizar)
+  const offlinePendingByProd = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const sale of offlineQueue) {
+      const targetAlm = sale.almacen_id || selectedAlmacenId
+      if (selectedAlmacenId && targetAlm && targetAlm !== selectedAlmacenId) continue
+      for (const it of sale.items) {
+        map[it.producto_id] = (map[it.producto_id] || 0) + it.cantidad
+      }
+    }
+    return map
+  }, [offlineQueue, selectedAlmacenId])
+
+  // Catálogo dinámico reflejando el stock exacto de la sede seleccionada
   const catalogo = useMemo(() => {
+    const sourceList = initialProductos.length > 0 ? initialProductos : offlineFallbackCatalog
     const qLower = query.trim().toLowerCase()
     const baseList = qLower
       ? isOnline && searchResults.length > 0
         ? searchResults
-        : initialProductos.filter(
+        : sourceList.filter(
             (p) =>
               p.nombre.toLowerCase().includes(qLower) ||
               p.sku.toLowerCase().includes(qLower) ||
               (p.codigo_barras && p.codigo_barras.toLowerCase().includes(qLower))
           )
-      : initialProductos
-    if (!stockPorAlmacen || !selectedAlmacenId) return baseList
+      : sourceList
 
     const mapped = baseList.map((p) => {
-      const realStock = stockPorAlmacen[p.id]?.[selectedAlmacenId] ?? 0
+      const baseStock =
+        stockPorAlmacen && selectedAlmacenId
+          ? (stockPorAlmacen[p.id]?.[selectedAlmacenId] ?? 0)
+          : p.stock
+      const localDelta = selectedAlmacenId ? (localSoldDeltas[selectedAlmacenId]?.[p.id] ?? 0) : 0
+      const offlineDelta = offlinePendingByProd[p.id] || 0
+      const effectiveStock = Math.max(0, Math.round((baseStock - localDelta - offlineDelta) * 100) / 100)
       return {
         ...p,
-        stock: realStock,
+        stock: effectiveStock,
       }
     })
 
@@ -199,7 +277,18 @@ export function PuntoDeVenta({
     }
 
     return mapped
-  }, [query, searchResults, initialProductos, stockPorAlmacen, selectedAlmacenId, soloConStock, isOnline])
+  }, [
+    initialProductos,
+    offlineFallbackCatalog,
+    query,
+    isOnline,
+    searchResults,
+    stockPorAlmacen,
+    selectedAlmacenId,
+    localSoldDeltas,
+    offlinePendingByProd,
+    soloConStock,
+  ])
 
   const handleSedeChange = (nuevoId: string) => {
     if (carrito.length > 0) {
@@ -410,18 +499,42 @@ export function PuntoDeVenta({
       }
     }
 
+    if (serie === 'F001') {
+      const cli = clientes.find((c) => c.id === selectedClienteId)
+      const docClean = (cli?.numero_documento || '').replace(/\D/g, '')
+      if (!cli || cli.tipo_documento !== 'RUC' || docClean.length !== 11) {
+        setErrorMsg('Para emitir Factura (F001) debes seleccionar un cliente con RUC válido (11 dígitos).')
+        return
+      }
+    }
+
+    const itemsSnapshot = carrito.map((i) => ({ id: i.id, cantidad: i.cantidad, nombre: i.nombre }))
+
+    const registrarDeltaLocal = (almId: string) => {
+      if (!almId) return
+      setLocalSoldDeltas((prev) => {
+        const sedeMap = { ...(prev[almId] || {}) }
+        for (const it of itemsSnapshot) {
+          sedeMap[it.id] = (sedeMap[it.id] || 0) + it.cantidad
+        }
+        return { ...prev, [almId]: sedeMap }
+      })
+    }
+
     startSubmit(async () => {
       const idempotencyKey = crypto.randomUUID()
       const culqiChargeId =
-        metodoPago === 'CULQI' ? `chr_test_${Date.now().toString().slice(-8)}` : undefined
+        metodoPago === 'CULQI' ? `chr_sim_${Date.now().toString().slice(-8)}` : undefined
 
       const guardarEnColaOffline = async () => {
         await enqueueOfflineSale({
           idempotency_key: idempotencyKey,
           created_at: new Date().toISOString(),
           almacen_id: selectedAlmacenId || undefined,
+          cliente_id: selectedClienteId || null,
+          serie,
           metodo_pago: metodoPago,
-          items: carrito.map((i) => ({
+          items: itemsSnapshot.map((i) => ({
             producto_id: i.id,
             cantidad: i.cantidad,
             nombre: i.nombre,
@@ -431,11 +544,10 @@ export function PuntoDeVenta({
           culqi_charge_id: culqiChargeId,
           estado: 'PENDIENTE',
         })
-        const q = await getOfflineSalesQueue()
-        setPendingOfflineCount(q.length)
+        await refreshQueueState()
         setVentaExitosa({
           success: true,
-          numero_comprobante: `OFFLINE-${idempotencyKey.slice(0, 8).toUpperCase()}`,
+          numero_comprobante: `OFFLINE-${serie}-${idempotencyKey.slice(0, 6).toUpperCase()}`,
           total,
           vuelto: metodoPago === 'EFECTIVO' ? vuelto : undefined,
         })
@@ -452,8 +564,10 @@ export function PuntoDeVenta({
       try {
         const res = await registrarVentaAction({
           almacen_id: selectedAlmacenId || undefined,
+          cliente_id: selectedClienteId || null,
+          serie,
           metodo_pago: metodoPago,
-          items: carrito.map((i) => ({ producto_id: i.id, cantidad: i.cantidad })),
+          items: itemsSnapshot.map((i) => ({ producto_id: i.id, cantidad: i.cantidad })),
           culqi_charge_id: culqiChargeId,
           idempotency_key: idempotencyKey,
         })
@@ -461,6 +575,7 @@ export function PuntoDeVenta({
         if (!res.success) {
           setErrorMsg(res.error || 'Ocurrió un error al procesar la venta.')
         } else {
+          registrarDeltaLocal(selectedAlmacenId)
           setVentaExitosa({
             ...res,
             vuelto: metodoPago === 'EFECTIVO' ? vuelto : undefined,
@@ -468,12 +583,18 @@ export function PuntoDeVenta({
           setCarrito([])
           setQuery('')
           setMontoRecibido('')
+          router.refresh()
         }
       } catch {
         // Si falla la red durante el cobro, resguardar en cola Offline
         await guardarEnColaOffline()
       }
     })
+  }
+
+  const handleDescartarOffline = async (key: string) => {
+    await removeOfflineSale(key)
+    await refreshQueueState()
   }
 
   const nuevaVenta = () => {
@@ -488,7 +609,7 @@ export function PuntoDeVenta({
   const handleOpenArqueo = () => {
     setIsArqueoOpen(true)
     startResumenTransition(async () => {
-      const data = await obtenerResumenCajaTurnoAction()
+      const data = await obtenerResumenCajaTurnoAction(selectedAlmacenId || undefined)
       setResumenCaja(data)
     })
   }
@@ -540,14 +661,27 @@ export function PuntoDeVenta({
               {isOnline ? 'En línea' : 'Modo Offline'}
             </span>
             {pendingOfflineCount > 0 && (
-              <button
-                type="button"
-                onClick={() => void sincronizarColaOffline()}
-                disabled={!isOnline || isSyncingOffline}
-                className="ml-1 px-2 py-0.5 rounded-[4px] bg-[#16201C] text-[#FAFAF7] text-[11px] font-semibold disabled:opacity-40"
-              >
-                {isSyncingOffline ? 'Sincronizando...' : `Sincronizar (${pendingOfflineCount})`}
-              </button>
+              <div className="inline-flex items-center gap-1 ml-1">
+                <button
+                  type="button"
+                  onClick={() => void sincronizarColaOffline()}
+                  disabled={!isOnline || isSyncingOffline}
+                  className="px-2 py-0.5 rounded-[4px] bg-[#16201C] text-[#FAFAF7] text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  {isSyncingOffline ? 'Sincronizando...' : `Sincronizar (${pendingOfflineCount})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsQueueOpen((prev) => !prev)}
+                  className={`px-2 py-0.5 rounded-[4px] text-[11px] font-semibold border cursor-pointer ${
+                    offlineErrorCount > 0
+                      ? 'bg-rose-50 text-[#C93B3B] border-rose-200'
+                      : 'bg-white text-[#6B7A72] border-[#E7E5DF] hover:text-[#16201C]'
+                  }`}
+                >
+                  {offlineErrorCount > 0 ? `${offlineErrorCount} con error` : 'Ver cola'}
+                </button>
+              </div>
             )}
           </div>
 
@@ -579,6 +713,47 @@ export function PuntoDeVenta({
         <div className="mb-4 p-3 rounded-[6px] bg-[#FAFAF7] border border-[#2A7A4C] text-[#16201C] text-[13px] font-medium flex items-center gap-2">
           <CheckCircle2 size={16} className="text-[#2A7A4C] shrink-0" />
           <span>{syncNotice}</span>
+        </div>
+      )}
+
+      {/* Inspector de Cola Offline (permite revisar errores y descartar ventas fallidas) */}
+      {isQueueOpen && offlineQueue.length > 0 && (
+        <div className="mb-4 p-4 rounded-[8px] bg-white border border-[#E7E5DF] space-y-2.5 font-sans">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13px] font-bold text-[#16201C]">
+              Cola de Ventas Offline ({offlineQueue.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() => setIsQueueOpen(false)}
+              aria-label="Cerrar panel de cola offline"
+              className="text-[#6B7A72] hover:text-[#16201C] p-1"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="divide-y divide-[#E7E5DF] text-[12px]">
+            {offlineQueue.map((entry) => (
+              <div key={entry.idempotency_key} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold text-[#16201C] tabular-nums">
+                    {entry.serie || 'B001'} · S/ {entry.total_estimado.toFixed(2)} ({entry.items.length} ítems)
+                  </span>
+                  <span className="ml-2 text-[11px] text-[#6B7A72]">{entry.metodo_pago}</span>
+                  {entry.estado === 'ERROR' && entry.ultimo_error && (
+                    <p className="text-[11px] text-[#C93B3B] mt-0.5">Error: {entry.ultimo_error}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDescartarOffline(entry.idempotency_key)}
+                  className="px-2 py-1 text-[11px] rounded border border-[#E7E5DF] text-[#C93B3B] hover:bg-rose-50 cursor-pointer"
+                >
+                  Descartar
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -735,6 +910,8 @@ export function PuntoDeVenta({
             <PosVentaExitosa
               venta={ventaExitosa}
               metodoPago={metodoPago}
+              isCulqiSandbox={isCulqiSandbox}
+              politicaReembolso={politicaReembolso}
               onNuevaVenta={nuevaVenta}
             />
           ) : (
@@ -805,6 +982,50 @@ export function PuntoDeVenta({
 
               {/* Opciones de Pago y Resumen */}
               <div className="p-4 bg-[#FAFAF7] border-t border-[#E7E5DF] space-y-4">
+                {/* Comprobante y Cliente */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label htmlFor="pos-serie" className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72] mb-1">
+                      Comprobante
+                    </label>
+                    <select
+                      id="pos-serie"
+                      value={serie}
+                      onChange={(e) => setSerie(e.target.value as 'B001' | 'F001')}
+                      className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#E7E5DF] rounded-[6px] text-[#16201C] focus:outline-none focus:border-[#16201C]"
+                    >
+                      <option value="B001">Boleta (B001)</option>
+                      <option value="F001">Factura (F001)</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="pos-cliente" className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72] mb-1">
+                      Cliente {serie === 'F001' ? '(RUC Obligatorio)' : '(Opcional)'}
+                    </label>
+                    <select
+                      id="pos-cliente"
+                      value={selectedClienteId}
+                      onChange={(e) => {
+                        const nextId = e.target.value
+                        setSelectedClienteId(nextId)
+                        const cli = clientes.find((c) => c.id === nextId)
+                        if (cli?.tipo_documento === 'RUC' && (cli.numero_documento || '').length === 11) {
+                          setSerie('F001')
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 text-[12px] bg-white border border-[#E7E5DF] rounded-[6px] text-[#16201C] focus:outline-none focus:border-[#16201C]"
+                    >
+                      <option value="">Público General (Sin documento)</option>
+                      {clientes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre_o_razon_social} ({c.tipo_documento} {c.numero_documento})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 {/* Selector de Método de Pago */}
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7A72] mb-1.5">
@@ -835,7 +1056,7 @@ export function PuntoDeVenta({
                       Yape / Plin / Transf.
                     </button>
 
-                    {/* Pasarela Culqi (solo si está configurada) */}
+                    {/* Pasarela Culqi */}
                     {hasCulqiConfigured && (
                       <button
                         type="button"
@@ -848,10 +1069,10 @@ export function PuntoDeVenta({
                       >
                         <span className="flex items-center gap-1.5">
                           <CreditCard size={14} />
-                          <span>Tarjeta con Culqi Online</span>
+                          <span>Tarjeta con Culqi</span>
                         </span>
-                        <span className="text-[10px] uppercase font-sans px-1 rounded bg-[#E8A33D]/20 text-[#16201C]">
-                          Activo
+                        <span className="text-[10px] uppercase font-sans font-semibold px-1.5 py-0.5 rounded bg-[#E8A33D]/20 text-[#16201C]">
+                          {isCulqiSandbox ? 'Modo Simulación / Sandbox' : 'Activo'}
                         </span>
                       </button>
                     )}
@@ -987,6 +1208,7 @@ export function PuntoDeVenta({
         onClose={() => setIsArqueoOpen(false)}
         resumenCaja={resumenCaja}
         isLoadingResumen={isLoadingResumen}
+        almacenId={selectedAlmacenId || undefined}
         onError={(msg) => setErrorMsg(msg)}
       />
     </div>

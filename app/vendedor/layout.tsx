@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '../../lib/supabase/server'
+import { getActiveUserProfile } from '../../lib/auth'
 import { AppLayoutClient } from '../../components/layout/AppLayoutClient'
 
 export default async function VendedorLayout({
@@ -7,37 +7,20 @@ export default async function VendedorLayout({
 }: {
   children: React.ReactNode
 }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) {
+  const profile = await getActiveUserProfile()
+  if (!profile) {
     redirect('/login')
   }
 
-  const { data: perfil } = await supabase
-    .from('usuarios')
-    .select('nombre_completo, rol')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  const nombreCompleto =
-    perfil?.nombre_completo ||
-    (user.user_metadata?.nombre_completo as string) ||
-    user.email?.split('@')[0] ||
-    'Vendedor'
-
-  const rol = (perfil?.rol || (user.user_metadata?.rol as string) || 'vendedor') as
-    | 'admin'
-    | 'almacenero'
-    | 'vendedor'
+  if (profile.rol === 'almacenero') {
+    redirect('/admin')
+  }
 
   return (
     <AppLayoutClient
-      userName={nombreCompleto}
-      userRole={rol}
-      userEmail={user.email || ''}
+      userName={profile.nombre_completo}
+      userRole={profile.rol}
+      userEmail={profile.email}
     >
       {children}
     </AppLayoutClient>

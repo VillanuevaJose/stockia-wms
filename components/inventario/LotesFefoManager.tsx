@@ -23,8 +23,11 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
   const [numeroLote, setNumeroLote] = useState('')
   const [fechaVencimiento, setFechaVencimiento] = useState('')
   const [cantidad, setCantidad] = useState('10')
+  const [ingresarAlStock, setIngresarAlStock] = useState(true)
   const [despachoProdId, setDespachoProdId] = useState(productos[0]?.id || '')
+  const [despachoAlmId, setDespachoAlmId] = useState<string>('TODOS')
   const [despachoCant, setDespachoCant] = useState('1')
+  const [descontarInventario, setDescontarInventario] = useState(true)
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   const handleRegistrarLote = (e: React.FormEvent) => {
@@ -38,6 +41,7 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
         numero_lote: numeroLote,
         fecha_vencimiento: fechaVencimiento,
         cantidad: Number(cantidad) || 0,
+        ingresar_al_stock: ingresarAlStock,
       })
 
       if (!res.success) {
@@ -47,7 +51,12 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
 
       setNumeroLote('')
       setFechaVencimiento('')
-      setFeedback({ type: 'success', message: 'Lote registrado en cola FEFO correctamente.' })
+      setFeedback({
+        type: 'success',
+        message: ingresarAlStock
+          ? 'Lote registrado en cola FEFO e ingresado al stock del Kardex.'
+          : 'Lote registrado en cola FEFO correctamente.',
+      })
       router.refresh()
     })
   }
@@ -59,7 +68,9 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
     startTransition(async () => {
       const res = await despacharPorFefoAction({
         producto_id: despachoProdId,
+        almacen_id: despachoAlmId === 'TODOS' ? null : despachoAlmId,
         cantidad_despachar: Number(despachoCant) || 0,
+        descontar_inventario: descontarInventario,
       })
 
       if (!res.success) {
@@ -171,18 +182,30 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-[#6B7A72]">Cantidad:</span>
-              <input
-                type="number"
-                min="0.01"
-                step="any"
-                required
-                value={cantidad}
-                onChange={(e) => setCantidad(e.target.value)}
-                className="w-24 rounded-[6px] border border-[#E7E5DF] px-2.5 py-1.5 text-right tabular-nums"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="flex items-center gap-2">
+                <label htmlFor="lote-cantidad" className="text-[#6B7A72]">Cantidad:</label>
+                <input
+                  id="lote-cantidad"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  required
+                  value={cantidad}
+                  onChange={(e) => setCantidad(e.target.value)}
+                  className="w-24 rounded-[6px] border border-[#E7E5DF] px-2.5 py-1.5 text-right tabular-nums"
+                />
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-[#16201C] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={ingresarAlStock}
+                  onChange={(e) => setIngresarAlStock(e.target.checked)}
+                />
+                <span>Ingresar al stock de sede</span>
+              </label>
             </div>
 
             <button
@@ -205,11 +228,11 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
               Despacho Automático FEFO (First-Expired, First-Out)
             </h2>
             <p className="text-[11px] text-[#6B7A72]">
-              Descuenta automáticamente las unidades empezando por el lote más próximo a vencer.
+              Descuenta automáticamente las unidades vigentes empezando por el lote más próximo a vencer.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
             <select
               value={despachoProdId}
               onChange={(e) => setDespachoProdId(e.target.value)}
@@ -223,6 +246,20 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
               ))}
             </select>
 
+            <select
+              value={despachoAlmId}
+              onChange={(e) => setDespachoAlmId(e.target.value)}
+              aria-label="Sede de despacho FEFO"
+              className="rounded-[6px] border border-[#E7E5DF] px-2.5 py-1.5 bg-white"
+            >
+              <option value="TODOS">Todas las sedes</option>
+              {almacenes.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nombre}
+                </option>
+              ))}
+            </select>
+
             <input
               type="number"
               min="0.01"
@@ -231,14 +268,25 @@ export function LotesFefoManager({ lotes, productos, almacenes }: Props) {
               value={despachoCant}
               onChange={(e) => setDespachoCant(e.target.value)}
               placeholder="Cantidad"
+              aria-label="Cantidad a despachar"
               className="rounded-[6px] border border-[#E7E5DF] px-2.5 py-1.5 text-right tabular-nums"
             />
           </div>
 
-          <div className="flex items-center justify-between pt-1">
-            <div className="text-[11px] text-[#6B7A72] tabular-nums">
-              <span className="text-[#C93B3B] font-semibold mr-3">{vencidos} vencidos</span>
-              <span className="text-[#C97D1A] font-semibold">{porVencer} por vencer (≤30d)</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6B7A72] tabular-nums">
+              <span>
+                <span className="text-[#C93B3B] font-semibold mr-2">{vencidos} vencidos</span>
+                <span className="text-[#C97D1A] font-semibold">{porVencer} por vencer (≤30d)</span>
+              </span>
+              <label className="inline-flex items-center gap-1.5 text-[#16201C] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={descontarInventario}
+                  onChange={(e) => setDescontarInventario(e.target.checked)}
+                />
+                <span>Descontar del inventario</span>
+              </label>
             </div>
 
             <button

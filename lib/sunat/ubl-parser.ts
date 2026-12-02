@@ -8,10 +8,13 @@ export interface ParsedXmlLine {
 
 export interface ParsedSunatInvoice {
   numeroComprobante: string
+  tipoDocumento: 'Invoice' | 'CreditNote' | 'DebitNote'
   fechaEmision: string | null
   moneda: string
   proveedorRuc: string
   proveedorNombre: string
+  subtotalNeto: number
+  igv: number
   total: number
   lineas: ParsedXmlLine[]
 }
@@ -75,9 +78,17 @@ export function parseSunatInvoiceXml(xmlText: string): ParsedSunatInvoice {
 
   const root = doc.documentElement
   const rootName = root.localName || root.tagName
-  if (!['Invoice', 'CreditNote', 'DebitNote'].some((tag) => rootName.includes(tag))) {
-    throw new Error('El XML no corresponde a un comprobante electrónico UBL 2.1 válido (Invoice).')
-  }
+  const tipoDocumento: ParsedSunatInvoice['tipoDocumento'] = rootName.includes('CreditNote')
+    ? 'CreditNote'
+    : rootName.includes('DebitNote')
+      ? 'DebitNote'
+      : rootName.includes('Invoice')
+        ? 'Invoice'
+        : (() => {
+            throw new Error(
+              'El XML no corresponde a un comprobante electrónico UBL 2.1 válido (Invoice / CreditNote / DebitNote).'
+            )
+          })()
 
   const numeroComprobante = getDirectChildText(root, 'ID')
   if (!numeroComprobante) {
@@ -105,8 +116,11 @@ export function parseSunatInvoiceXml(xmlText: string): ParsedSunatInvoice {
     }
   }
 
-  // Líneas de detalle
+  // Líneas de detalle (Factura, Boleta, Nota de Crédito o Nota de Débito)
   let lineNodes = getElementsByLocalName(root, 'InvoiceLine')
+  if (lineNodes.length === 0) {
+    lineNodes = getElementsByLocalName(root, 'CreditNoteLine')
+  }
   if (lineNodes.length === 0) {
     lineNodes = getElementsByLocalName(root, 'DebitNoteLine')
   }
@@ -115,6 +129,7 @@ export function parseSunatInvoiceXml(xmlText: string): ParsedSunatInvoice {
   for (const line of lineNodes) {
     const cantText =
       getDirectChildText(line, 'InvoicedQuantity') ||
+      getDirectChildText(line, 'CreditedQuantity') ||
       getDirectChildText(line, 'DebitedQuantity') ||
       '1'
     const cantidad = Math.max(0.01, Number(cantText) || 1)
@@ -127,10 +142,17 @@ export function parseSunatInvoiceXml(xmlText: string): ParsedSunatInvoice {
     const lineExt = Number(getDirectChildText(line, 'LineExtensionAmount')) || 0
     const priceEl = getElementsByLocalName(line, 'Price')[0]
     const priceAmount = priceEl ? Number(getFirstDescendantText(priceEl, 'PriceAmount')) || 0 : 0
+    const altPriceEl = getElementsByLocalName(line, 'AlternativeConditionPrice')[0]
+    const altPriceAmount = altPriceEl
+      ? Number(getFirstDescendantText(altPriceEl, 'PriceAmount')) || 0
+      : 0
 
+    // En UBL SUNAT, LineExtensionAmount y <cac:Price> representan el valor neto sin IGV (base imponible)
     let costoUnitario = priceAmount
     if (costoUnitario <= 0 && lineExt > 0) {
-      costoUnitario = Math.round((lineExt / cantidad) * 100) / 100
+      costoUnitario = lineExt / cantidad
+    } else if (costoUnitario <= 0 && altPriceAmount > 0) {
+      costoUnitario = altPriceAmount / 1.18
     }
 
     const subtotal = lineExt > 0 ? lineExt : Math.round(cantidad * costoUnitario * 100) / 100
@@ -139,8 +161,8 @@ export function parseSunatInvoiceXml(xmlText: string): ParsedSunatInvoice {
       sku,
       descripcion: descripcion || 'Artículo sin descripción',
       cantidad,
-      costoUnitario: Math.round(costoUnitario * 100) / 100,
-      subtotal,
+      costoUnitario: Math.round(costoUnitario * 10000) / 10000,
+      subtotal: Math.round(subtotal * 100) / 100,
     })
   }
 
@@ -148,17 +170,27 @@ export function parseSunatInvoiceXml(xmlText: string): ParsedSunatInvoice {
     throw new Error('No se encontraron líneas de detalle (<cac:InvoiceLine>) en el comprobante XML.')
   }
 
+  const taxTotalRoot = getElementsByLocalName(root, 'TaxTotal')[0]
+  const igv = taxTotalRoot ? Number(getDirectChildText(taxTotalRoot, 'TaxAmount')) || 0 : 0
   const legalTotalEl = getElementsByLocalName(root, 'LegalMonetaryTotal')[0]
+  const lineExtTotal = legalTotalEl
+    ? Number(getFirstDescendantText(legalTotalEl, 'LineExtensionAmount')) || 0
+    : 0
   const payable = legalTotalEl ? Number(getFirstDescendantText(legalTotalEl, 'PayableAmount')) || 0 : 0
-  const total =
-    payable > 0 ? payable : Math.round(lineas.reduce((acc, l) => acc + l.subtotal, 0) * 100) / 100
+
+  const sumLineasNeto = Math.round(lineas.reduce((acc, l) => acc + l.subtotal, 0) * 100) / 100
+  const subtotalNeto = lineExtTotal > 0 ? lineExtTotal : sumLineasNeto
+  const total = payable > 0 ? payable : Math.round((subtotalNeto + igv) * 100) / 100
 
   return {
     numeroComprobante,
+    tipoDocumento,
     fechaEmision,
     moneda,
     proveedorRuc: proveedorRuc.replace(/\D/g, '').slice(0, 11),
     proveedorNombre,
+    subtotalNeto,
+    igv: Math.round(igv * 100) / 100,
     total,
     lineas,
   }

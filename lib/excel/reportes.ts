@@ -225,7 +225,7 @@ export function generarExcelVentas(ventas: VentaReporte[], bizName = 'Stockia WM
 
     statusMap[est] = r2((statusMap[est] || 0) + tot)
 
-    if (est === 'PAGADA') {
+    if (est === 'PAGADA' || est === 'DEVOLUCION_PARCIAL') {
       cobradas++
       facturacionTotal = r2(facturacionTotal + tot)
       subtotalTotal = r2(subtotalTotal + sub)
@@ -262,6 +262,12 @@ export function generarExcelVentas(ventas: VentaReporte[], bizName = 'Stockia WM
 
   // Gráfico Estado de Ventas
   const sts = Object.entries(statusMap)
+  const statusColorMap: Record<string, string> = {
+    PAGADA: '2A7A4C',
+    DEVOLUCION_PARCIAL: 'E8A33D',
+    PENDIENTE: 'E8A33D',
+    ANULADA: 'C93B3B',
+  }
   const r = 15
   R.set(r - 1, 1, 'Facturación por Estado', 14)
   R.set(r, 1, 'Estado', 2).set(r, 2, 'Monto (S/)', 2)
@@ -277,7 +283,7 @@ export function generarExcelVentas(ventas: VentaReporte[], bizName = 'Stockia WM
       vals: sts.map((s) => s[1]),
       catRef: `${Q('Resumen')}$A$${r + 1}:$A$${r + sts.length}`,
       valRef: `${Q('Resumen')}$B$${r + 1}:$B$${r + sts.length}`,
-      colors: ['2A7A4C', 'E8A33D', 'C93B3B'],
+      colors: sts.map(([name]) => statusColorMap[name] || '6B7A72'),
       a: [4, 2, 12, 18],
     })
   }
@@ -299,20 +305,20 @@ export function generarExcelVentas(ventas: VentaReporte[], bizName = 'Stockia WM
   ventas.forEach((v, i) => {
     const rr = 3 + i
     const comp = `${v.serie}-${String(v.correlativo).padStart(8, '0')}`
-    const fecha = new Date(v.fecha_emision).toLocaleString('es-PE')
+    const fecha = new Date(v.fecha_emision).toLocaleString('es-PE', { timeZone: 'America/Lima' })
     const cliente = v.cliente?.nombre_o_razon_social || v.cliente?.nombre || 'Público General'
     const vendedor = v.usuario?.nombre_completo || 'Vendedor'
     const isAnulada = v.estado === 'ANULADA'
-    const isPendiente = v.estado === 'PENDIENTE'
+    const isPendienteOrPartial = v.estado === 'PENDIENTE' || v.estado === 'DEVOLUCION_PARCIAL'
 
-    const styleText = isAnulada ? 12 : isPendiente ? 6 : 3
-    const styleCurr = isAnulada ? 13 : isPendiente ? 7 : 4
+    const styleText = isAnulada ? 12 : isPendienteOrPartial ? 6 : 3
+    const styleCurr = isAnulada ? 13 : isPendienteOrPartial ? 7 : 4
 
     D.set(rr, 1, comp, 17)
       .set(rr, 2, fecha, 5)
       .set(rr, 3, cliente, styleText)
       .set(rr, 4, vendedor, styleText)
-      .set(rr, 5, v.estado, isAnulada ? 12 : isPendiente ? 6 : 15)
+      .set(rr, 5, v.estado, isAnulada ? 12 : isPendienteOrPartial ? 6 : 15)
       .set(rr, 6, r2(Number(v.subtotal)), styleCurr)
       .set(rr, 7, r2(Number(v.impuesto)), styleCurr)
       .set(rr, 8, r2(Number(v.total)), styleCurr)

@@ -107,7 +107,10 @@ export function ReabastecimientoManager({ reporte, almacenes }: Reabastecimiento
         articulos_reorden: reorden,
         articulos_optimos: optimos,
         articulos_runway_bajo: runwayBajo,
-        presupuesto_total_sugerido: Math.round(presupuesto * 100) / 100,
+        presupuesto_total_sugerido: Math.max(
+          0,
+          Math.round((presupuesto - reporte.kpis.ahorro_potencial_balanceo) * 100) / 100
+        ),
         oportunidades_balanceo: reporte.kpis.oportunidades_balanceo,
         ahorro_potencial_balanceo: reporte.kpis.ahorro_potencial_balanceo,
       },

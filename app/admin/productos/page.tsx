@@ -1,10 +1,12 @@
 import { Suspense } from 'react'
+import { redirect } from 'next/navigation'
 import {
   getProductos,
   getCategorias,
   getUnidadesMedida,
   getAlmacenes,
 } from '../../../lib/queries/productos'
+import { getActiveUserProfile } from '../../../lib/auth'
 import { ProductosClient } from '../../../components/productos/ProductosClient'
 import { ProductosSkeleton } from '../../../components/productos/ProductosSkeleton'
 
@@ -19,9 +21,12 @@ interface ProductosPageProps {
 
 export const dynamic = 'force-dynamic'
 export default async function ProductosPage({ searchParams }: ProductosPageProps) {
-  const resolvedParams = await searchParams
+  const profile = await getActiveUserProfile()
+  if (!profile) redirect('/login')
 
-  const page = resolvedParams.page ? parseInt(resolvedParams.page, 10) : 1
+  const resolvedParams = await searchParams
+  const rawPage = resolvedParams.page ? Number.parseInt(resolvedParams.page, 10) : 1
+  const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1
   const q = resolvedParams.q || ''
   const categoria_id = resolvedParams.categoria_id || undefined
   const stock_bajo = resolvedParams.stock_bajo === 'true'
@@ -64,12 +69,13 @@ export default async function ProductosPage({ searchParams }: ProductosPageProps
         <ProductosClient
           productos={productosData.productos}
           total={productosData.total}
-          page={page}
+          page={productosData.page}
           pageSize={15}
           totalPages={productosData.totalPages}
           categorias={categorias}
           unidades={unidades}
           almacenes={almacenes}
+          userRole={profile.rol}
         />
       </Suspense>
     </div>

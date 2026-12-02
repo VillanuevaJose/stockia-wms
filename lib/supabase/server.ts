@@ -15,11 +15,10 @@ export async function createClient() {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) => {
-              console.log('[COOKIE SET]', name)
               cookieStore.set(name, value, options)
             })
-          } catch (err) {
-            console.error('[COOKIE SET ERROR]', err)
+          } catch {
+            // En Server Components de solo lectura Next.js impide mutar cookies
           }
         },
       },

@@ -68,7 +68,7 @@ function Flujo7DiasChart({ data }: { data: DashboardDataPayload['flujo7Dias'] })
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-7 gap-2 items-end h-[170px] pt-4 border-b border-[#E7E5DF] pb-2">
+        <div className="grid grid-cols-7 gap-1 sm:gap-2 items-end h-[170px] pt-4 border-b border-[#E7E5DF] pb-2">
           {data.map((day, idx) => {
             const ventasPct = Math.max((day.ventas / maxVal) * 100, day.ventas > 0 ? 6 : 2)
             const comprasPct = Math.max((day.compras / maxVal) * 100, day.compras > 0 ? 6 : 2)
@@ -88,16 +88,16 @@ function Flujo7DiasChart({ data }: { data: DashboardDataPayload['flujo7Dias'] })
               >
                 <div className="w-full flex items-end justify-center gap-1 h-[126px]">
                   <div
-                    className="w-2.5 sm:w-3.5 bg-[#16201C] rounded-t-[2px] transition-all duration-200"
+                    className="w-2 sm:w-3.5 bg-[#16201C] rounded-t-[2px] transition-all duration-200"
                     style={{ height: `${ventasPct}%` }}
                   />
                   <div
-                    className="w-2.5 sm:w-3.5 bg-[#E8A33D] rounded-t-[2px] transition-all duration-200"
+                    className="w-2 sm:w-3.5 bg-[#E8A33D] rounded-t-[2px] transition-all duration-200"
                     style={{ height: `${comprasPct}%` }}
                   />
                 </div>
                 <span
-                  className={`mt-2 text-[11px] truncate max-w-full ${
+                  className={`mt-2 text-[10px] sm:text-[11px] truncate max-w-full ${
                     isSelected ? 'font-bold text-[#16201C]' : 'font-medium text-[#6B7A72]'
                   }`}
                 >

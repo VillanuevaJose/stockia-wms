@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { X, Upload, FileSpreadsheet, Loader2, CheckCircle2, AlertTriangle } from '../ui/icons'
 import { importarProductosMasivoAction, type ProductoImportItem } from '../../app/admin/actions'
 
@@ -22,7 +23,35 @@ interface ParsedRow extends ProductoImportItem {
   error?: string
 }
 
+function parseDelimitedLine(line: string, delimiter: '\t' | ','): string[] {
+  if (delimiter === '\t') return line.split('\t').map((v) => v.trim())
+
+  const cols: string[] = []
+  let current = ''
+  let inQuotes = false
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"'
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      cols.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  cols.push(current.trim())
+  return cols
+}
+
 export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
+  const router = useRouter()
   const [rawText, setRawText] = useState('')
   const [selectedAlmacenId, setSelectedAlmacenId] = useState<string>(
     almacenes.find((a) => a.es_principal)?.id || almacenes[0]?.id || ''
@@ -37,44 +66,60 @@ export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
     setRawText(text)
     setStatusMsg(null)
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+    const batchId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().slice(0, 6).toUpperCase()
+        : Math.random().toString(36).slice(2, 8).toUpperCase()
 
-    const rows: ParsedRow[] = lines.map((line, idx) => {
-      // Separador: tabulaciones (Excel) o comas (CSV)
-      const parts = line.includes('\t') ? line.split('\t') : line.split(',')
+    const rows: ParsedRow[] = []
+
+    lines.forEach((line, idx) => {
+      const delimiter: '\t' | ',' = line.includes('\t') ? '\t' : ','
+      const parts = parseDelimitedLine(line, delimiter)
+
+      // Saltar fila de encabezado si aplica
+      if (
+        idx === 0 &&
+        /^(nombre|producto|descrip)/i.test(parts[0] || '') &&
+        Number.isNaN(Number(parts[1]?.replace(/[^\d.-]/g, '')))
+      ) {
+        return
+      }
 
       if (parts.length < 2) {
-        return {
+        rows.push({
           nombre: line,
           precio_venta: 0,
           stock_inicial: 0,
           isValid: false,
           error: 'Faltan campos (mínimo: Nombre, Precio)',
-        }
+        })
+        return
       }
 
-      const nombre = parts[0]?.trim() || ''
-      const precio = parseFloat(parts[1]?.replace(/[^\d.-]/g, '') || '0')
-      const stock = parts[2] ? parseFloat(parts[2]?.replace(/[^\d.-]/g, '') || '0') : 0
-      const costo = parts[3] ? parseFloat(parts[3]?.replace(/[^\d.-]/g, '') || '0') : 0
-      const codigo = parts[4]?.trim() || undefined
+      const nombre = parts[0] || ''
+      const precio = Number.parseFloat((parts[1] || '').replace(/[^\d.-]/g, ''))
+      const stock = parts[2] ? Number.parseFloat(parts[2].replace(/[^\d.-]/g, '')) : 0
+      const costo = parts[3] ? Number.parseFloat(parts[3].replace(/[^\d.-]/g, '')) : 0
+      const codigo = parts[4] || undefined
 
-      const isValid = Boolean(nombre.length >= 2 && !isNaN(precio) && precio > 0)
-      let error = undefined
-      if (!isValid) {
-        if (nombre.length < 2) error = 'Nombre demasiado corto'
-        else if (isNaN(precio) || precio <= 0) error = 'Precio inválido'
-      }
+      let error: string | undefined
+      if (nombre.length < 2) error = 'Nombre demasiado corto'
+      else if (!Number.isFinite(precio) || precio <= 0) error = 'Precio inválido (debe ser > 0)'
+      else if (!Number.isFinite(stock) || stock < 0) error = 'Stock inicial no puede ser negativo'
+      else if (!Number.isFinite(costo) || costo < 0) error = 'Costo no puede ser negativo'
+      else if (costo > precio) error = 'El costo supera el precio de venta'
 
-      return {
+      rows.push({
         nombre,
-        precio_venta: isNaN(precio) ? 0 : precio,
-        stock_inicial: isNaN(stock) || stock < 0 ? 0 : stock,
-        costo: isNaN(costo) || costo < 0 ? 0 : costo,
+        precio_venta: Number.isFinite(precio) ? precio : 0,
+        stock_inicial: Number.isFinite(stock) ? stock : 0,
+        costo: Number.isFinite(costo) ? costo : 0,
         codigo_barras: codigo,
-        sku: `IMP-${Date.now().toString().slice(-4)}-${idx + 1}`,
-        isValid,
+        sku: `IMP-${batchId}-${String(idx + 1).padStart(3, '0')}`,
+        isValid: !error,
         error,
-      }
+      })
     })
 
     setParsedRows(rows)
@@ -132,11 +177,12 @@ export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
           type: 'ok',
           text: `¡Éxito! Se importaron ${res.agregados} productos e ingresaron a inventario.`,
         })
+        router.refresh()
         setTimeout(() => {
           onClose()
           setRawText('')
           setParsedRows([])
-        }, 1200)
+        }, 1000)
       } else {
         setStatusMsg({ type: 'err', text: res.error || 'Error al procesar la carga.' })
       }
@@ -173,7 +219,7 @@ export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
           {/* Instrucciones y Formato */}
           <div className="p-3 bg-[#FAFAF7] border border-[#E7E5DF] rounded-[6px] space-y-1 text-[#6B7A72]">
             <p className="text-[#16201C] font-semibold">Formato esperado por cada línea:</p>
-            <p className="font-mono text-[11px] text-[#16201C]">
+            <p className="font-sans text-[11px] font-medium text-[#16201C]">
               Nombre, Precio, Stock, Costo (opcional), Código de barras (opcional)
             </p>
             <p className="text-[11px]">
@@ -218,7 +264,7 @@ export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
                   <span>Subir CSV</span>
                   <input
                     type="file"
-                    accept=".csv,.txt,text/csv,text/plain,*"
+                    accept=".csv,.txt,text/csv,text/plain"
                     className="hidden"
                     onChange={handleFileUpload}
                   />
@@ -231,7 +277,7 @@ export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
               value={rawText}
               onChange={(e) => parseInput(e.target.value)}
               placeholder="Pega las celdas de Excel o texto CSV aquí..."
-              className="w-full p-3 font-mono text-[12px] border border-[#E7E5DF] rounded-[6px] focus:outline-none focus:border-[#16201C] bg-[#FAFAF7]"
+              className="w-full p-3 font-sans text-[12px] border border-[#E7E5DF] rounded-[6px] focus:outline-none focus:border-[#16201C] bg-[#FAFAF7]"
             />
           </div>
 
@@ -280,16 +326,16 @@ export function CargaMasivaModal({ isOpen, onClose, almacenes }: Props) {
                         <td className="py-1.5 px-2.5 font-medium text-[#16201C] truncate max-w-[160px]">
                           {r.nombre}
                         </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right font-sans tabular-nums">
                           S/ {r.precio_venta.toFixed(2)}
                         </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right font-sans tabular-nums">
                           {r.stock_inicial}
                         </td>
-                        <td className="py-1.5 px-2.5 text-right font-mono text-[#6B7A72] tabular-nums">
+                        <td className="py-1.5 px-2.5 text-right font-sans text-[#6B7A72] tabular-nums">
                           S/ {r.costo ? r.costo.toFixed(2) : '0.00'}
                         </td>
-                        <td className="py-1.5 px-2.5 font-mono text-[11px] text-[#6B7A72]">
+                        <td className="py-1.5 px-2.5 font-sans text-[11px] text-[#6B7A72] tabular-nums">
                           {r.codigo_barras || 'Auto-SKU'}
                         </td>
                         <td className="py-1.5 px-2.5 text-center">

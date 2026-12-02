@@ -105,7 +105,7 @@ export function ComprasManager({
                       </span>
                     </td>
                     <td className="py-2.5 px-3.5 text-right text-[12px] text-[#6B7A72] tabular-nums whitespace-nowrap">
-                      {new Date(c.fecha).toLocaleDateString('es-PE')}
+                      {new Date(c.fecha).toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}
                     </td>
                   </tr>
                 ))

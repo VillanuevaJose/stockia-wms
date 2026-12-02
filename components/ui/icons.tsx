@@ -14,6 +14,7 @@ const defaultProps = {
   strokeWidth: 1.75,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
+  'aria-hidden': true as const,
 }
 
 export function Package({ size = 18, className = '', ...props }: IconProps) {
@@ -525,6 +526,15 @@ export function Phone({ size = 18, className = '', ...props }: IconProps) {
   return (
     <svg width={size} height={size} className={className} {...defaultProps} {...props}>
       <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+    </svg>
+  )
+}
+
+export function RotateCcw({ size = 18, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
     </svg>
   )
 }

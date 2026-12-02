@@ -1,11 +1,11 @@
+import { createHash } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-
-export const DEFAULT_DEMO_API_KEY = process.env.STOCKIA_DEMO_API_KEY || ''
 
 export interface ApiKeyValidationResult {
   valid: boolean
   negocio_id?: string
+  api_key_id?: string
   nombre_clave?: string
   error?: string
 }
@@ -16,56 +16,49 @@ export async function validateApiKey(request: NextRequest): Promise<ApiKeyValida
 
   const rawKey = xApiKey || (authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null)
 
-  if (!rawKey) {
+  if (!rawKey || rawKey.length < 16) {
     return {
       valid: false,
-      error: 'Cabecera de autenticación faltante. Envíe "x-api-key" o "Authorization: Bearer <key>".',
+      error: 'Cabecera de autenticación faltante o inválida. Envíe "x-api-key" o "Authorization: Bearer <key>".',
     }
   }
 
+  const keyHash = createHash('sha256').update(rawKey).digest('hex')
   const adminClient = createAdminClient()
 
-  // 1. Si existe una clave configurada en variable de entorno para entornos controlados
-  if (DEFAULT_DEMO_API_KEY && rawKey === DEFAULT_DEMO_API_KEY) {
-    const { data: negocio } = await adminClient
-      .from('negocio')
-      .select('id, nombre')
-      .eq('activo', true)
-      .limit(1)
-      .single()
+  const { data: keyRow } = await adminClient
+    .from('api_key')
+    .select('id, negocio_id, nombre, activo, revoked_at, negocio:negocio_id(activo)')
+    .eq('key_hash', keyHash)
+    .eq('activo', true)
+    .is('revoked_at', null)
+    .maybeSingle()
 
-    if (negocio) {
-      return {
-        valid: true,
-        negocio_id: negocio.id,
-        nombre_clave: 'Clave B2B de Entorno',
-      }
+  if (!keyRow || !keyRow.negocio_id) {
+    return {
+      valid: false,
+      error: 'API Key inválida, inactiva o revocada.',
     }
   }
 
-  // 2. Verificar claves dinámicas registradas en auditoría por tenant
-  const { data: keysDb } = await adminClient
-    .from('auditoria')
-    .select('datos_nuevos')
-    .eq('tabla', 'api_key')
-    .eq('accion', 'CREAR_API_KEY')
-    .order('created_at', { ascending: false })
-
-  if (keysDb && keysDb.length > 0) {
-    for (const row of keysDb) {
-      const payload = row.datos_nuevos as { api_key?: string; nombre?: string; activo?: boolean; negocio_id?: string }
-      if (payload && payload.api_key === rawKey && payload.activo !== false) {
-        return {
-          valid: true,
-          negocio_id: payload.negocio_id,
-          nombre_clave: payload.nombre || 'Clave B2B Dinámica',
-        }
-      }
+  const negocioRel = Array.isArray(keyRow.negocio) ? keyRow.negocio[0] : keyRow.negocio
+  if ((negocioRel as { activo?: boolean } | null)?.activo === false) {
+    return {
+      valid: false,
+      error: 'La empresa asociada a esta API Key se encuentra inactiva.',
     }
   }
+
+  // Registrar último uso sin bloquear la respuesta
+  void adminClient
+    .from('api_key')
+    .update({ ultimo_uso_at: new Date().toISOString() })
+    .eq('id', keyRow.id)
 
   return {
-    valid: false,
-    error: 'API Key inválida, inactiva o revocada.',
+    valid: true,
+    negocio_id: keyRow.negocio_id,
+    api_key_id: keyRow.id,
+    nombre_clave: keyRow.nombre,
   }
 }

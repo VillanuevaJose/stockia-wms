@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { createClient } from '../supabase/server'
+import { requireRoleProfile } from '../auth'
+import { invalidateFastCache } from '../cache/fast-cache'
 
 const itemMovimientoSchema = z.object({
   producto_id: z.string().uuid('ID de producto inválido'),
@@ -33,42 +35,22 @@ export async function registrarMovimientoAction(
     return { success: false, error: validated.error.issues[0]?.message || 'Datos del movimiento inválidos.' }
   }
 
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) {
-    return { success: false, error: 'Sesión no iniciada.' }
-  }
-
-  const { data: usuario } = await supabase
-    .from('usuarios')
-    .select('negocio_id, rol')
-    .eq('id', user.id)
-    .single()
-
-  if (!usuario?.negocio_id) {
-    return { success: false, error: 'Usuario sin negocio asignado.' }
-  }
-
-  if (usuario.rol === 'vendedor') {
+  const auth = await requireRoleProfile(['admin', 'almacenero'])
+  if (!auth.ok) {
     return { success: false, error: 'Los vendedores no tienen permisos para registrar movimientos de inventario.' }
   }
 
-  const negocio_id = usuario.negocio_id
+  const supabase = await createClient()
+  const negocio_id = auth.profile.negocio_id
 
   let origen_id = validated.data.almacen_origen_id || null
   let destino_id = validated.data.almacen_destino_id || null
 
-  // Ajustes de almacén según tipo
   if (validated.data.tipo === 'AJUSTE') {
     if (validated.data.subtipo_ajuste === 'SOBRANTE') {
-      // Positivo: solo destino
       destino_id = destino_id || origen_id
       origen_id = null
     } else {
-      // Merma/Pérdida: solo origen
       origen_id = origen_id || destino_id
       destino_id = null
     }
@@ -76,24 +58,31 @@ export async function registrarMovimientoAction(
 
   const { data: movId, error: rpcErr } = await supabase.rpc('registrar_movimiento', {
     p_negocio_id: negocio_id,
-    p_usuario_id: user.id,
+    p_usuario_id: auth.profile.id,
     p_tipo: validated.data.tipo,
     p_motivo: validated.data.motivo,
-    p_almacen_origen_id: origen_id,
-    p_almacen_destino_id: destino_id,
+    p_almacen_origen_id: origen_id || undefined,
+    p_almacen_destino_id: destino_id || undefined,
     p_detalles: validated.data.detalles,
     p_referencia_tipo: 'MANUAL',
-    p_referencia_id: null,
+    p_referencia_id: undefined,
   })
 
   if (rpcErr) {
-    console.error('[REGISTRAR MOVIMIENTO ERROR]', rpcErr)
     return { success: false, error: rpcErr.message }
   }
+
+  invalidateFastCache('movimientos', negocio_id)
+  invalidateFastCache('inventario-fisico', negocio_id)
+  invalidateFastCache('kardex-sunat', negocio_id)
+  invalidateFastCache('reabastecimiento-rop', negocio_id)
+  invalidateFastCache('dashboard-data', negocio_id)
+  invalidateFastCache('anomalias-operativas', negocio_id)
 
   revalidatePath('/admin/movimientos')
   revalidatePath('/admin/inventario')
   revalidatePath('/admin/productos')
+  revalidatePath('/admin/auditoria')
   revalidatePath('/admin')
 
   return { success: true, movimiento_id: movId }

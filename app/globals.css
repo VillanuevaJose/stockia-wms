@@ -2,7 +2,6 @@
 
 @theme {
   --font-sans: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: var(--font-mono), monospace;
 
   /* Paleta Cuaderno de Bodega: Papel, Tinta y Líneas */
   --color-paper: var(--bg-paper);

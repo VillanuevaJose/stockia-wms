@@ -13,6 +13,7 @@ interface ProductosTablaProps {
   pageSize: number
   totalPages: number
   onEditar: (producto: ProductoRow) => void
+  canEdit?: boolean
 }
 
 export function ProductosTabla({
@@ -22,6 +23,7 @@ export function ProductosTabla({
   pageSize,
   totalPages,
   onEditar,
+  canEdit = true,
 }: ProductosTablaProps) {
   const router = useRouter()
   const pathname = usePathname()
@@ -37,6 +39,7 @@ export function ProductosTabla({
 
   const from = total > 0 ? (page - 1) * pageSize + 1 : 0
   const to = Math.min(page * pageSize, total)
+  const safeTotalPages = Math.max(totalPages, 1)
 
   return (
     <>
@@ -55,7 +58,7 @@ export function ProductosTabla({
                 <th className="h-10 px-3.5 font-medium text-right">Mín.</th>
                 <th className="h-10 px-3.5 font-medium text-right">Stock</th>
                 <th className="h-10 px-3.5 font-medium text-center">Estado</th>
-                <th className="h-10 px-3.5 font-medium text-right">Acciones</th>
+                {canEdit && <th className="h-10 px-3.5 font-medium text-right">Acciones</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7E5DF] text-[#16201C]">
@@ -67,8 +70,7 @@ export function ProductosTabla({
 
                 return (
                   <tr key={prod.id} className="group h-11 hover:bg-[#F4F3EF] transition-colors text-[13px]">
-                    {/* SKU en mono discreta */}
-                    <td className="px-3.5 font-mono text-xs text-[#16201C] whitespace-nowrap">
+                    <td className="px-3.5 font-sans text-xs font-medium text-[#16201C] whitespace-nowrap tabular-nums">
                       {prod.sku || 'S/N'}
                     </td>
 
@@ -78,7 +80,7 @@ export function ProductosTabla({
                         {prod.nombre}
                       </div>
                       {prod.codigo_barras && (
-                        <div className="text-[11px] font-mono text-[#6B7A72]">
+                        <div className="text-[11px] font-sans text-[#6B7A72] tabular-nums">
                           EAN: {prod.codigo_barras}
                         </div>
                       )}
@@ -90,7 +92,7 @@ export function ProductosTabla({
                     </td>
 
                     {/* Unidad */}
-                    <td className="px-3.5 text-center font-mono text-[#6B7A72] uppercase text-xs">
+                    <td className="px-3.5 text-center font-sans text-[#6B7A72] uppercase text-xs">
                       {prod.unidad_medida?.codigo || 'UND'}
                     </td>
 
@@ -134,36 +136,38 @@ export function ProductosTabla({
                       )}
                     </td>
 
-                    {/* Botones de acción: aparecen al pasar el cursor */}
-                    <td className="px-3.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => onEditar(prod)}
-                          className="p-1 rounded-[4px] text-[#6B7A72] hover:text-[#16201C] hover:bg-black/[0.05] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E8A33D]"
-                          title="Editar producto"
-                          aria-label={`Editar ${prod.nombre}`}
-                        >
-                          <Edit size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setProductoDesactivar(prod)}
-                          className="p-1 rounded-[4px] text-[#6B7A72] hover:text-[#C93B3B] hover:bg-rose-50 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#C93B3B]"
-                          title="Desactivar producto"
-                          aria-label={`Desactivar ${prod.nombre}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </td>
+                    {/* Botones de acción */}
+                    {canEdit && (
+                      <td className="px-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={() => onEditar(prod)}
+                            className="p-1 rounded-[4px] text-[#6B7A72] hover:text-[#16201C] hover:bg-black/[0.05] transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E8A33D]"
+                            title="Editar producto"
+                            aria-label={`Editar ${prod.nombre}`}
+                          >
+                            <Edit size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setProductoDesactivar(prod)}
+                            className="p-1 rounded-[4px] text-[#6B7A72] hover:text-[#C93B3B] hover:bg-rose-50 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#C93B3B]"
+                            title="Desactivar producto"
+                            aria-label={`Desactivar ${prod.nombre}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 )
               })}
 
               {productos.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-[#6B7A72]">
+                  <td colSpan={canEdit ? 10 : 9} className="py-12 text-center text-[#6B7A72]">
                     <Package size={28} className="mx-auto mb-2 text-[#E7E5DF]" />
                     <p className="text-[13px] font-medium text-[#16201C]">No se encontraron artículos</p>
                     <p className="text-[12px] text-[#6B7A72] mt-0.5">Ajusta los términos de búsqueda o los filtros.</p>
@@ -191,11 +195,11 @@ export function ProductosTabla({
               <ChevronLeft size={14} />
             </button>
             <span className="px-2 font-sans text-[11px] text-[#6B7A72] tabular-nums">
-              {page} / {totalPages}
+              {page} / {safeTotalPages}
             </span>
             <button
               onClick={() => cambiarPagina(page + 1)}
-              disabled={page >= totalPages}
+              disabled={page >= safeTotalPages}
               className="p-1.5 rounded-[4px] border border-[#E7E5DF] bg-white hover:bg-[#F4F3EF] disabled:opacity-30 disabled:cursor-not-allowed text-[#16201C] transition-colors cursor-pointer"
               title="Página siguiente"
               aria-label="Página siguiente"

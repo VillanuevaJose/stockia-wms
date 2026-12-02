@@ -1,6 +1,8 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { getInventarioFisico, getSesionesConteoCiego } from '../../../lib/queries/operaciones'
 import { getLotesFefoAction } from '../../../lib/actions/lotes'
+import { getActiveUserProfile } from '../../../lib/auth'
 import { createClient } from '../../../lib/supabase/server'
 import { Boxes, Plus } from '../../../components/ui/icons'
 import {
@@ -19,47 +21,55 @@ interface InventarioPageProps {
 }
 
 export default async function InventarioPage({ searchParams }: InventarioPageProps) {
+  const profile = await getActiveUserProfile()
+  if (!profile) redirect('/login')
+  if (profile.rol === 'vendedor') redirect('/vendedor')
+
   const params = await searchParams
   const tab = params.tab === 'lotes' ? 'lotes' : 'existencias'
   const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const userRole = profile.rol
 
-  let userRole: 'admin' | 'almacenero' | 'vendedor' = 'admin'
-  if (user) {
-    const { data: perfil } = await supabase
-      .from('usuarios')
-      .select('rol')
-      .eq('id', user.id)
-      .maybeSingle()
+  const [{ inventario, totales }, { data: almacenes }, { data: catalogoProductos }, sesionesConteo, lotesFefo] =
+    await Promise.all([
+      getInventarioFisico(),
+      supabase
+        .from('almacen')
+        .select('id, nombre, es_principal')
+        .eq('negocio_id', profile.negocio_id)
+        .eq('activo', true)
+        .order('es_principal', { ascending: false }),
+      supabase
+        .from('productos')
+        .select('id, sku, codigo_barras, nombre, categoria:categorias(nombre)')
+        .eq('negocio_id', profile.negocio_id)
+        .eq('activo', true)
+        .order('nombre'),
+      userRole === 'admin' && tab === 'existencias' ? getSesionesConteoCiego() : Promise.resolve([]),
+      tab === 'lotes' ? getLotesFefoAction() : Promise.resolve([]),
+    ])
 
-    if (perfil?.rol === 'almacenero' || perfil?.rol === 'vendedor' || perfil?.rol === 'admin') {
-      userRole = perfil.rol
+  const catalogoDeduplicado = (catalogoProductos || []).map((prod) => {
+    const catRel = Array.isArray(prod.categoria) ? prod.categoria[0] : prod.categoria
+    return {
+      id: prod.id,
+      sku: prod.sku || 'S/N',
+      codigo_barras: prod.codigo_barras || null,
+      nombre: prod.nombre,
+      categoria: (catRel as { nombre?: string } | null)?.nombre || 'Sin categoría',
     }
-  }
-
-  const [{ inventario, totales }, { data: almacenes }, sesionesConteo, lotesFefo] = await Promise.all([
-    getInventarioFisico(),
-    supabase
-      .from('almacen')
-      .select('id, nombre, es_principal')
-      .eq('activo', true)
-      .order('es_principal', { ascending: false }),
-    userRole === 'admin' && tab === 'existencias' ? getSesionesConteoCiego() : Promise.resolve([]),
-    tab === 'lotes' ? getLotesFefoAction() : Promise.resolve([]),
-  ])
+  })
 
   // Proyección ciega: el componente de conteo en piso NO recibe saldos ni costos del sistema
-  const productosParaConteo: ProductoConteoCiego[] = inventario.map((item) => ({
-    id: item.id,
-    producto_id: item.producto_id,
-    sku: item.sku,
-    codigo_barras: item.codigo_barras,
-    producto_nombre: item.producto_nombre,
-    categoria: item.categoria,
-    almacen_id: item.almacen_id,
-    almacen_nombre: item.almacen_nombre,
+  const productosParaConteo: ProductoConteoCiego[] = catalogoDeduplicado.map((prod) => ({
+    id: prod.id,
+    producto_id: prod.id,
+    sku: prod.sku,
+    codigo_barras: prod.codigo_barras,
+    producto_nombre: prod.nombre,
+    categoria: prod.categoria,
+    almacen_id: null,
+    almacen_nombre: '',
   }))
 
   const semaforoStock = (estado: string) => {
@@ -136,10 +146,10 @@ export default async function InventarioPage({ searchParams }: InventarioPagePro
       {tab === 'lotes' ? (
         <LotesFefoManager
           lotes={lotesFefo}
-          productos={inventario.map((i) => ({
-            id: i.producto_id,
-            sku: i.sku,
-            nombre: i.producto_nombre,
+          productos={catalogoDeduplicado.map((p) => ({
+            id: p.id,
+            sku: p.sku,
+            nombre: p.nombre,
           }))}
           almacenes={(almacenes || []).map((a) => ({ id: a.id, nombre: a.nombre }))}
         />

@@ -14,7 +14,6 @@ export type AuthState = {
   requiresEmailConfirmation?: boolean
 }
 
-// Acción de inicio de sesión con validación Zod y Supabase Auth
 export async function iniciarSesionAction(
   prevState: AuthState | null,
   formData: FormData
@@ -23,8 +22,6 @@ export async function iniciarSesionAction(
     email: formData.get('email'),
     password: formData.get('password'),
   }
-
-  console.log('[DEBUG AUTH] email:', rawData.email, 'password length:', String(rawData.password || '').length)
 
   const validated = loginSchema.safeParse(rawData)
 
@@ -49,10 +46,6 @@ export async function iniciarSesionAction(
     password: validated.data.password,
   })
 
-  const { cookies } = await import('next/headers')
-  const cookieStore = await cookies()
-  console.log('[DEBUG COOKIES AFTER LOGIN]', cookieStore.getAll().map((c) => c.name))
-
   if (error) {
     return {
       success: false,
@@ -60,7 +53,6 @@ export async function iniciarSesionAction(
     }
   }
 
-  // Direccionar al usuario según su rol asignado y verificar si está activo
   const { data: userAuth } = await supabase.auth.getUser()
   let targetPath = '/admin'
   if (userAuth?.user?.id) {
@@ -68,7 +60,7 @@ export async function iniciarSesionAction(
       .from('usuarios')
       .select('rol, activo')
       .eq('id', userAuth.user.id)
-      .single()
+      .maybeSingle()
 
     if (perfil && perfil.activo === false) {
       await supabase.auth.signOut()
@@ -79,13 +71,12 @@ export async function iniciarSesionAction(
     }
 
     if (perfil?.rol === 'vendedor') targetPath = '/vendedor'
-    else if (perfil?.rol === 'almacenero') targetPath = '/almacenero'
+    else targetPath = '/admin'
   }
 
   redirect(targetPath)
 }
 
-// Acción de registro de nuevo usuario colaborador o negocio
 export async function registrarUsuarioAction(
   prevState: AuthState | null,
   formData: FormData
@@ -116,10 +107,16 @@ export async function registrarUsuarioAction(
     }
   }
 
-  const supabase = await createClient()
-  const culqiChargeId = validated.data.culqi_charge_id || (formData.get('culqi_charge_id') ? String(formData.get('culqi_charge_id')).trim() : null)
+  const culqiChargeId = validated.data.culqi_charge_id || null
+  if (culqiChargeId && !culqiChargeId.startsWith('chr_')) {
+    return {
+      success: false,
+      error: 'Identificador de cargo de prueba inválido.',
+    }
+  }
 
-  // Los nuevos usuarios que registran su negocio se crean como administradores
+  const supabase = await createClient()
+
   const { data, error } = await supabase.auth.signUp({
     email: validated.data.email,
     password: validated.data.password,
@@ -130,6 +127,7 @@ export async function registrarUsuarioAction(
         ruc: validated.data.ruc || null,
         rol: 'admin',
         culqi_charge_id: culqiChargeId,
+        password_set: true,
       },
     },
   })
@@ -148,7 +146,6 @@ export async function registrarUsuarioAction(
     }
   }
 
-  // En Supabase, si el correo ya existe con confirmación activa, identities viene vacío
   if (data.user?.identities && data.user.identities.length === 0) {
     return {
       success: false,
@@ -156,25 +153,25 @@ export async function registrarUsuarioAction(
     }
   }
 
-  // Cada nuevo registro crea su propia Empresa/Tenant y su cuenta de Administrador
   if (data.user?.id) {
+    const adminClient = createAdminClient()
     try {
-      const adminClient = createAdminClient()
-
-      const { error: rpcErr } = await adminClient.rpc('registrar_negocio_y_admin', {
+      const { data: rpcRes, error: rpcErr } = await adminClient.rpc('registrar_negocio_y_admin', {
         p_nombre_negocio: validated.data.nombre_negocio,
-        p_ruc: validated.data.ruc || null,
+        p_ruc: validated.data.ruc || undefined,
         p_nombre_completo: validated.data.nombre_completo,
         p_user_id: data.user.id,
       })
 
       if (rpcErr) {
-        console.error('[REGISTRO RPC ERROR]', rpcErr)
+        await adminClient.auth.admin.deleteUser(data.user.id)
         return {
           success: false,
           error: 'Error al registrar la empresa: ' + rpcErr.message,
         }
       }
+
+      const negocioId = (rpcRes as { negocio_id?: string } | null)?.negocio_id || null
 
       await adminClient.auth.admin.updateUserById(data.user.id, {
         email_confirm: true,
@@ -182,13 +179,18 @@ export async function registrarUsuarioAction(
           nombre_completo: validated.data.nombre_completo,
           rol: 'admin',
           nombre_negocio: validated.data.nombre_negocio,
+          ruc: validated.data.ruc || null,
+          negocio_id: negocioId,
           culqi_charge_id: culqiChargeId,
+          password_set: true,
         },
       })
 
-      invalidateFastCache('usuarios')
-    } catch (dbErr) {
-      console.error('[REGISTRO SERVER EXCEPTION]', dbErr)
+      if (negocioId) {
+        invalidateFastCache('usuarios', negocioId)
+      }
+    } catch {
+      await adminClient.auth.admin.deleteUser(data.user.id).catch(() => undefined)
       return {
         success: false,
         error: 'Error interno en la configuración inicial de la empresa.',
@@ -196,7 +198,6 @@ export async function registrarUsuarioAction(
     }
   }
 
-  // Si no se inició sesión de inmediato tras signUp, iniciamos sesión con credenciales
   if (!data.session) {
     const { error: signInErr } = await supabase.auth.signInWithPassword({
       email: validated.data.email,
@@ -204,7 +205,6 @@ export async function registrarUsuarioAction(
     })
 
     if (signInErr) {
-      console.warn('[REGISTRO AUTO-LOGIN NOTICE]', signInErr.message)
       return {
         success: true,
         requiresEmailConfirmation: true,
@@ -217,7 +217,6 @@ export async function registrarUsuarioAction(
   redirect('/admin')
 }
 
-// Acción para cerrar la sesión del usuario
 export async function cerrarSesionAction(): Promise<void> {
   const supabase = await createClient()
   await supabase.auth.signOut()

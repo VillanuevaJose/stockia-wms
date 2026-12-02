@@ -209,7 +209,7 @@ export function RegistroForm() {
               <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
               <span>
                 Pago simulado aprobado:{' '}
-                <strong className="font-mono text-[11px]">{culqiChargeId}</strong>
+                <strong className="font-sans font-semibold text-[11px]">{culqiChargeId}</strong>
               </span>
             </div>
           </div>

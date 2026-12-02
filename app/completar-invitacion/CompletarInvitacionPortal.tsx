@@ -166,7 +166,7 @@ export function CompletarInvitacionPortal({ initialPerfil }: Props) {
         ) : perfil ? (
           <>
             <div className="text-center mb-6">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#E7E5DF]/50 border border-[#E7E5DF] text-[11px] font-mono text-[#6B7A72] mb-3">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#E7E5DF]/50 border border-[#E7E5DF] text-[11px] font-sans font-medium text-[#6B7A72] mb-3">
                 <CheckCircle2 size={13} className="text-[#2E7D32]" />
                 <span>Invitación Oficial Verificada</span>
               </div>
@@ -192,7 +192,7 @@ export function CompletarInvitacionPortal({ initialPerfil }: Props) {
                   <span className="text-[14px] font-medium text-[#16201C]">
                     {perfil.nombre_completo}
                   </span>
-                  <span className="text-[11px] text-[#6B7A72] block font-mono mt-0.5">
+                  <span className="text-[11px] text-[#6B7A72] block font-sans mt-0.5">
                     {perfil.email}
                   </span>
                 </div>

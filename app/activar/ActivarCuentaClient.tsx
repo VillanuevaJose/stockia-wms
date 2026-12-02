@@ -10,8 +10,6 @@ import {
 import {
   Mail,
   Search,
-  Building2,
-  Warehouse,
   CheckCircle2,
   AlertTriangle,
   Loader2,
@@ -57,8 +55,7 @@ export function ActivarCuentaClient() {
   }
 
   return (
-    <div className="space-y-5">
-      {/* Formulario de Consulta */}
+    <div className="space-y-5 font-sans">
       <form onSubmit={handleBuscar} className="space-y-3">
         <label htmlFor="email" className="block text-[13px] font-medium text-[#16201C]">
           Ingresa tu Correo Corporativo o Personal
@@ -95,22 +92,26 @@ export function ActivarCuentaClient() {
         </p>
       </form>
 
-      {/* Resultados de la Consulta */}
       {resultado && (
-        <div className="pt-2 animate-fade-in">
+        <div className="pt-2 ops-fade-in">
           {resultado.success && resultado.datos ? (
-            <div className="rounded-[8px] bg-[#FAFAF7] border border-[#E7E5DF] p-4.5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E7E5DF] pb-3">
+            <div className="rounded-[8px] bg-[#FAFAF7] border border-[#E7E5DF] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5DF] pb-3">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 size={16} className="text-[#2E7D32]" />
                   <span className="text-[13px] font-bold text-[#16201C]">
-                    Invitación Localizada con Éxito
+                    Invitación Localizada
                   </span>
                 </div>
                 {resultado.datos.estado === 'pendiente' ? (
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-[4px]">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                     <span>Pendiente de Activar</span>
+                  </span>
+                ) : resultado.datos.estado === 'inactivo' ? (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-800 bg-red-50 border border-red-200 px-2 py-0.5 rounded-[4px]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                    <span>Cuenta Desactivada</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-[4px]">
@@ -120,58 +121,21 @@ export function ActivarCuentaClient() {
                 )}
               </div>
 
-              {/* Ficha de Asignación */}
-              <div className="space-y-2 text-[12px]">
-                <div className="flex justify-between items-baseline">
-                  <span className="text-[#6B7A72]">Colaborador:</span>
-                  <span className="font-semibold text-[#16201C]">
-                    {resultado.datos.nombre_completo}
-                  </span>
-                </div>
-
-                <div className="flex justify-between items-baseline">
-                  <span className="text-[#6B7A72]">Empresa:</span>
-                  <span className="font-semibold text-[#16201C] flex items-center gap-1.5">
-                    <Building2 size={12} className="text-[#6B7A72]" />
-                    <span>{resultado.datos.empresa_nombre}</span>
-                  </span>
-                </div>
-
-                <div className="flex justify-between items-baseline">
-                  <span className="text-[#6B7A72]">Sede Asignada:</span>
-                  <span className="font-semibold text-[#16201C] flex items-center gap-1.5">
-                    <Warehouse size={12} className="text-[#6B7A72]" />
-                    <span>{resultado.datos.sede_nombre}</span>
-                  </span>
-                </div>
-
-                <div className="flex justify-between items-baseline">
-                  <span className="text-[#6B7A72]">Puesto Operativo:</span>
-                  <span className="font-semibold text-[#16201C]">
-                    {resultado.datos.rol}
-                  </span>
-                </div>
-              </div>
-
-              {/* Acciones según estado */}
               {resultado.datos.estado === 'pendiente' ? (
-                <div className="pt-2 border-t border-[#E7E5DF] space-y-2.5">
-                  <p className="text-[11px] text-[#6B7A72] leading-relaxed">
-                    Para activar tu cuenta debes abrir el enlace oficial enviado a tu correo{' '}
-                    <strong className="text-[#16201C]">{resultado.datos.email}</strong>.
+                <div className="space-y-2.5">
+                  <p className="text-[12px] text-[#6B7A72] leading-relaxed">
+                    Tu invitación para <strong className="text-[#16201C]">{resultado.datos.email}</strong> está lista. Abre el enlace oficial en tu correo o solicita un reenvío.
                   </p>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isReenviando}
-                      onClick={handleReenviar}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[5px] bg-white border border-[#E7E5DF] hover:border-[#16201C] text-[#16201C] text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      {isReenviando && <Loader2 size={12} className="animate-spin" />}
-                      <span>Reenviar Correo de Activación</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isReenviando}
+                    onClick={handleReenviar}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[5px] bg-white border border-[#E7E5DF] hover:border-[#16201C] text-[#16201C] text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {isReenviando && <Loader2 size={12} className="animate-spin" />}
+                    <span>Reenviar Correo de Activación</span>
+                  </button>
 
                   {notificacionReenvio && (
                     <div
@@ -190,8 +154,12 @@ export function ActivarCuentaClient() {
                     </div>
                   )}
                 </div>
+              ) : resultado.datos.estado === 'inactivo' ? (
+                <p className="text-[12px] text-[#6B7A72]">
+                  Esta cuenta se encuentra desactivada por el administrador de la empresa.
+                </p>
               ) : (
-                <div className="pt-2 border-t border-[#E7E5DF]">
+                <div>
                   <p className="text-[12px] text-[#6B7A72] mb-3">
                     Esta cuenta ya completó su activación previa. Puedes ingresar directamente con tus credenciales.
                   </p>

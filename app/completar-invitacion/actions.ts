@@ -129,7 +129,6 @@ export async function completarInvitacionAction(
     }
   }
 
-  // 1. Actualizar contraseña del usuario en Supabase Auth
   const { error: updateErr } = await supabase.auth.updateUser({
     password: validated.data.password,
   })
@@ -141,40 +140,36 @@ export async function completarInvitacionAction(
     }
   }
 
-  // 2. Activar usuario en la tabla public.usuarios
-  await supabase
+  const adminClient = createAdminClient()
+
+  const { data: perfil } = await adminClient
     .from('usuarios')
-    .update({ activo: true })
+    .select('rol, negocio_id')
+    .eq('id', user.id)
+    .maybeSingle()
+
+  const { error: actErr } = await adminClient
+    .from('usuarios')
+    .update({ activo: true, updated_at: new Date().toISOString() })
     .eq('id', user.id)
 
-  try {
-    const adminClient = createAdminClient()
-    await adminClient.auth.admin.updateUserById(user.id, {
-      user_metadata: {
-        password_set: true,
-        invitacion_pendiente: false,
-      },
-    })
-  } catch (err) {
-    console.warn('[UPDATE USER METADATA WARNING]', err)
+  if (actErr) {
+    return { success: false, error: 'No se pudo activar tu perfil: ' + actErr.message }
   }
 
-  invalidateFastCache('usuarios')
-  invalidateFastCache('usuarios-list')
+  const prevMeta = user.user_metadata || {}
+  await adminClient.auth.admin.updateUserById(user.id, {
+    user_metadata: {
+      ...prevMeta,
+      password_set: true,
+      invitacion_pendiente: false,
+    },
+  })
 
-  // 3. Consultar rol para redirigir
-  const { data: perfil } = await supabase
-    .from('usuarios')
-    .select('rol')
-    .eq('id', user.id)
-    .single()
+  if (perfil?.negocio_id) {
+    invalidateFastCache('usuarios', perfil.negocio_id)
+  }
 
-  const targetPath =
-    perfil?.rol === 'vendedor'
-      ? '/vendedor'
-      : perfil?.rol === 'almacenero'
-      ? '/almacenero'
-      : '/admin'
-
+  const targetPath = perfil?.rol === 'vendedor' ? '/vendedor' : '/admin'
   redirect(targetPath)
 }

@@ -1,43 +1,32 @@
 'use server'
 
+import { z } from 'zod'
 import { createAdminClient } from '../../lib/supabase/admin'
+import { getSafeSiteUrl, requireRoleProfile } from '../../lib/auth'
 
 export interface ConsultaInvitacionResult {
   success: boolean
   error?: string
   datos?: {
     email: string
-    nombre_completo: string
-    rol: string
-    empresa_nombre: string
-    empresa_ruc?: string | null
-    sede_nombre: string
     estado: 'pendiente' | 'activo' | 'inactivo'
     invited_at?: string | null
   }
 }
 
-// 1. Consultar si un correo tiene una invitación pendiente de aceptación
+// 1. Verificar estado genérico de invitación sin exponer PII ni datos internos de la empresa
 export async function consultarInvitacionAction(email: string): Promise<ConsultaInvitacionResult> {
   const cleanEmail = email.trim().toLowerCase()
-  if (!cleanEmail || !cleanEmail.includes('@')) {
+  const emailCheck = z.string().email().safeParse(cleanEmail)
+  if (!emailCheck.success) {
     return { success: false, error: 'Ingresa un correo electrónico válido.' }
   }
 
   const adminClient = createAdminClient()
 
-  // Buscar en public.usuarios
   const { data: usuario, error: userErr } = await adminClient
     .from('usuarios')
-    .select(`
-      id,
-      nombre_completo,
-      email,
-      rol,
-      activo,
-      negocio:negocio_id (nombre, ruc),
-      almacen:almacen_id (nombre, codigo)
-    `)
+    .select('id, email, activo')
     .eq('email', cleanEmail)
     .maybeSingle()
 
@@ -48,52 +37,57 @@ export async function consultarInvitacionAction(email: string): Promise<Consulta
     }
   }
 
-  // Verificar en Supabase Auth si aún no confirma su contraseña personal
-  const { data: authData } = await adminClient.auth.admin.listUsers({ perPage: 1000 })
-  const authUser = authData?.users?.find((u) => u.email?.toLowerCase() === cleanEmail)
+  const { data: authUserRes } = await adminClient.auth.admin.getUserById(usuario.id)
+  const authUser = authUserRes?.user
 
-  const isPending = Boolean(authUser?.invited_at && !authUser?.user_metadata?.password_set)
-
-  // @ts-expect-error Supabase nested
-  const empresaNombre = usuario.negocio?.nombre || 'Empresa Asociada'
-  // @ts-expect-error Supabase nested
-  const empresaRuc = usuario.negocio?.ruc || null
-  // @ts-expect-error Supabase nested
-  const sedeNombre = usuario.almacen?.nombre || 'Sede Principal'
+  const isPending = Boolean(authUser && !authUser.user_metadata?.password_set && !authUser.last_sign_in_at)
 
   return {
     success: true,
     datos: {
       email: usuario.email,
-      nombre_completo: usuario.nombre_completo,
-      rol:
-        usuario.rol === 'vendedor'
-          ? 'Ventas y Mostrador (POS)'
-          : usuario.rol === 'almacenero'
-          ? 'Operador de Bodega y Almacén'
-          : 'Administrador General',
-      empresa_nombre: empresaNombre,
-      empresa_ruc: empresaRuc,
-      sede_nombre: sedeNombre,
-      estado: isPending ? 'pendiente' : usuario.activo ? 'activo' : 'inactivo',
+      estado: !usuario.activo ? 'inactivo' : isPending ? 'pendiente' : 'activo',
       invited_at: authUser?.invited_at || null,
     },
   }
 }
 
-// 2. Reenviar correo de invitación oficial
-export async function reenviarInvitacionAction(email: string): Promise<{ success: boolean; message?: string; error?: string }> {
+// 2. Reenviar correo oficial solo si la cuenta existe, está activa y sigue pendiente
+export async function reenviarInvitacionAction(
+  email: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
   const cleanEmail = email.trim().toLowerCase()
+  if (!z.string().email().safeParse(cleanEmail).success) {
+    return { success: false, error: 'Correo electrónico inválido.' }
+  }
+
   const adminClient = createAdminClient()
 
-  const { headers } = await import('next/headers')
-  const headersList = await headers()
-  const host = headersList.get('host')
-  const protocol = headersList.get('x-forwarded-proto') || (host?.includes('localhost') ? 'http' : 'https')
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || (host ? `${protocol}://${host}` : 'http://localhost:3000')
+  const { data: usuario } = await adminClient
+    .from('usuarios')
+    .select('id, email, activo')
+    .eq('email', cleanEmail)
+    .maybeSingle()
+
+  if (!usuario || !usuario.activo) {
+    return {
+      success: false,
+      error: 'No existe una invitación activa y pendiente para este correo.',
+    }
+  }
+
+  const { data: authUserRes } = await adminClient.auth.admin.getUserById(usuario.id)
+  if (authUserRes?.user?.user_metadata?.password_set || authUserRes?.user?.last_sign_in_at) {
+    return {
+      success: false,
+      error: 'Esta cuenta ya fue activada. Inicia sesión con tu contraseña.',
+    }
+  }
+
+  const siteUrl = await getSafeSiteUrl()
 
   const { error } = await adminClient.auth.admin.inviteUserByEmail(cleanEmail, {
-    redirectTo: `${siteUrl}/completar-invitacion`,
+    redirectTo: `${siteUrl}/auth/callback?next=/completar-invitacion`,
   })
 
   if (error) {
@@ -103,7 +97,7 @@ export async function reenviarInvitacionAction(email: string): Promise<{ success
       error.message.toLowerCase().includes('rate_limit')
     ) {
       friendlyError =
-        'Límite de envíos por hora alcanzado (protección anti-spam de Supabase). Espera unos minutos antes de reintentar o pídele a tu Administrador que te comparta tu enlace de activación directo.'
+        'Límite de envíos por hora alcanzado. Espera unos minutos antes de reintentar o solicita el enlace directo a tu Administrador.'
     }
     return { success: false, error: friendlyError }
   }
@@ -111,22 +105,41 @@ export async function reenviarInvitacionAction(email: string): Promise<{ success
   return { success: true, message: 'Invitación reenviada con éxito a ' + cleanEmail }
 }
 
-// 3. Obtener enlace directo de invitación (para que el admin pueda copiarlo y enviarlo)
-export async function obtenerEnlaceInvitacionAction(email: string): Promise<{ success: boolean; link?: string; error?: string }> {
+// 3. Generar enlace directo de invitación (ESTRICTAMENTE solo Administrador de la misma empresa)
+export async function obtenerEnlaceInvitacionAction(
+  email: string
+): Promise<{ success: boolean; link?: string; error?: string }> {
+  const auth = await requireRoleProfile(['admin'])
+  if (!auth.ok) {
+    return { success: false, error: auth.error }
+  }
+
   const cleanEmail = email.trim().toLowerCase()
+  if (!z.string().email().safeParse(cleanEmail).success) {
+    return { success: false, error: 'Correo electrónico inválido.' }
+  }
+
   const adminClient = createAdminClient()
 
-  const { headers } = await import('next/headers')
-  const headersList = await headers()
-  const host = headersList.get('host')
-  const protocol = headersList.get('x-forwarded-proto') || (host?.includes('localhost') ? 'http' : 'https')
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || (host ? `${protocol}://${host}` : 'http://localhost:3000')
+  // Verificar estrictamente que el colaborador pertenezca al mismo negocio del admin solicitante
+  const { data: targetUser } = await adminClient
+    .from('usuarios')
+    .select('id, activo')
+    .eq('email', cleanEmail)
+    .eq('negocio_id', auth.profile.negocio_id)
+    .maybeSingle()
+
+  if (!targetUser) {
+    return { success: false, error: 'El usuario indicado no pertenece a tu empresa.' }
+  }
+
+  const siteUrl = await getSafeSiteUrl()
 
   const { data, error } = await adminClient.auth.admin.generateLink({
     type: 'invite',
     email: cleanEmail,
     options: {
-      redirectTo: `${siteUrl}/completar-invitacion`,
+      redirectTo: `${siteUrl}/auth/callback?next=/completar-invitacion`,
     },
   })
 

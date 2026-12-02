@@ -2,6 +2,8 @@ export interface OfflineSaleEntry {
   idempotency_key: string
   created_at: string
   almacen_id?: string
+  cliente_id?: string | null
+  serie?: 'B001' | 'F001'
   metodo_pago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'CULQI' | 'OTRO'
   items: Array<{ producto_id: string; cantidad: number; nombre?: string }>
   total_estimado: number
