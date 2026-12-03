@@ -3,6 +3,7 @@
 import React, { useState } from 'react'
 import { AppSidebar } from './AppSidebar'
 import { AppTopbar } from './AppTopbar'
+import { StockiaAssistantBubble } from '../assistant/StockiaAssistantBubble'
 import { X } from '../ui/icons'
 
 interface AppLayoutClientProps {
@@ -71,6 +72,9 @@ export function AppLayoutClient({
           </div>
         </main>
       </div>
+
+      {/* Burbuja flotante arrastrable del asistente IA de la empresa */}
+      <StockiaAssistantBubble userRole={userRole} />
     </div>
   )
 }

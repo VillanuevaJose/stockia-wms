@@ -538,3 +538,20 @@ export function RotateCcw({ size = 18, className = '', ...props }: IconProps) {
     </svg>
   )
 }
+
+export function MessageSquare({ size = 18, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  )
+}
+
+export function Send({ size = 18, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
+    </svg>
+  )
+}

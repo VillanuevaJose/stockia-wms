@@ -11,6 +11,7 @@
     "seed:usuario": "node scripts/crear-usuario-prueba.mjs"
   },
   "dependencies": {
+    "@google/genai": "3.7.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "2.117.3",
     "html5-qrcode": "^2.3.8",
