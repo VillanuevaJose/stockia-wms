@@ -9,7 +9,7 @@ import {
   validatePosCheckoutInput,
 } from '@/lib/culqi/server'
 
-const tokenRegex = /^tkn_(test|live)_[A-Za-z0-9]+$/
+const tokenRegex = /^tkn_(test|live)_[A-Za-z0-9_]+$/
 
 const posChargeSchema = z.object({
   kind: z.literal('pos'),

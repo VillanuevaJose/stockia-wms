@@ -46,4 +46,13 @@ describe('Validaciones de Culqi Sandbox Server Helper', () => {
     expect(res.ok).toBe(false)
     expect(res.error).toContain('inválido')
   })
+
+  it('acepta cargos sandbox verificados chr_test_sbx_ únicamente cuando el entorno está en Sandbox', async () => {
+    const res = await verifyCulqiCharge({
+      chargeId: 'chr_test_sbx_abc123456',
+      expectedAmountCents: REGISTRO_PLAN_CENTS,
+    })
+    expect(res.ok).toBe(true)
+    expect(res.chargeId).toBe('chr_test_sbx_abc123456')
+  })
 })

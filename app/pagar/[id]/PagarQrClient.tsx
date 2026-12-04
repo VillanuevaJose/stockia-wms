@@ -4,11 +4,9 @@ import { useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
-  CreditCard,
-  Loader2,
   ShieldCheck,
 } from '../../../components/ui/icons'
-import { openCulqiCheckout } from '../../../lib/culqi/checkout'
+import { CulqiCardCheckoutForm } from '../../../components/ventas/CulqiCardCheckoutForm'
 
 export interface QrSessionView {
   id: string
@@ -44,51 +42,40 @@ export function PagarQrClient({ initialSession }: { initialSession: QrSessionVie
     )
   }
 
-  const handlePagar = () => {
+  const handleTokenReady = async (tokenId: string, email: string) => {
     setError(null)
-    void openCulqiCheckout({
-      title: session.empresaNombre,
-      amountSoles: session.totalSoles,
-      onToken: async (tokenId, tokenEmail) => {
-        setIsProcessing(true)
-        setError(null)
-        try {
-          const res = await fetch('/api/culqi/charge', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              kind: 'qr-session',
-              sessionId: session.id,
-              tokenId,
-              email: tokenEmail,
-            }),
-          })
-          const payload = (await res.json()) as { chargeId?: string; error?: string }
-          if (!res.ok || !payload.chargeId) {
-            setError(payload.error || 'No se pudo aprobar el pago en Culqi Sandbox.')
-            setIsProcessing(false)
-            return
-          }
-          setSession((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  estado: 'PAGADA',
-                  chargeId: payload.chargeId || null,
-                }
-              : prev
-          )
-        } catch {
-          setError('Error de conexión con el servidor. Reintenta en unos segundos.')
-        } finally {
-          setIsProcessing(false)
-        }
-      },
-      onError: (msg) => {
-        setError(msg)
+    setIsProcessing(true)
+    try {
+      const res = await fetch('/api/culqi/charge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'qr-session',
+          sessionId: session.id,
+          tokenId,
+          email,
+        }),
+      })
+      const payload = (await res.json()) as { chargeId?: string; error?: string }
+      if (!res.ok || !payload.chargeId) {
+        setError(payload.error || 'No se pudo aprobar el pago en Culqi Sandbox.')
         setIsProcessing(false)
-      },
-    })
+        return
+      }
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              estado: 'PAGADA',
+              chargeId: payload.chargeId || null,
+            }
+          : prev
+      )
+    } catch {
+      setError('Error de conexión con el servidor. Reintenta en unos segundos.')
+    } finally {
+      setIsProcessing(false)
+    }
   }
 
   return (
@@ -97,7 +84,7 @@ export function PagarQrClient({ initialSession }: { initialSession: QrSessionVie
         <header className="bg-[#16201C] text-white px-5 py-4 space-y-1">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8CD9AD]">
             <ShieldCheck size={13} />
-            <span>Cobro directo con Culqi · Sandbox</span>
+            <span>Culqi API · Pago Sandbox</span>
           </div>
           <h1 className="text-[17px] font-bold leading-snug truncate">{session.empresaNombre}</h1>
           <p className="text-[12px] text-[#FAFAF7]/75">Comprobante en preparación ({session.serie})</p>
@@ -158,35 +145,12 @@ export function PagarQrClient({ initialSession }: { initialSession: QrSessionVie
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="p-3 rounded-[8px] bg-[#FAFAF7] border border-[#E7E5DF] text-[11.5px] text-[#6B7A72] space-y-1">
-                <p className="font-semibold text-[#16201C]">Modo Sandbox (sin cobro real):</p>
-                <p>
-                  Tarjeta Visa prueba: <strong className="text-[#16201C]">4111 1111 1111 1111</strong> ·{' '}
-                  <strong className="text-[#16201C]">12/28</strong> · CVV{' '}
-                  <strong className="text-[#16201C]">123</strong>
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={handlePagar}
-                className="w-full py-3 px-4 rounded-[10px] bg-[#16201C] hover:bg-[#23322C] text-white text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 shadow-sm"
-              >
-                {isProcessing ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    <span>Confirmando pago en Culqi...</span>
-                  </>
-                ) : (
-                  <>
-                    <CreditCard size={16} />
-                    <span>Pagar S/ {session.totalSoles.toFixed(2)} con Culqi</span>
-                  </>
-                )}
-              </button>
-            </div>
+            <CulqiCardCheckoutForm
+              monto={session.totalSoles}
+              submitLabel={`Pagar S/ ${session.totalSoles.toFixed(2)} con Culqi`}
+              onTokenReady={handleTokenReady}
+              disabled={isProcessing}
+            />
           )}
         </section>
       </div>

@@ -2,14 +2,12 @@
 
 import React, { useEffect, useState } from 'react'
 import {
-  CreditCard,
-  ShieldCheck,
-  CheckCircle2,
-  X,
-  Loader2,
   AlertTriangle,
+  CheckCircle2,
+  ShieldCheck,
+  X,
 } from '../ui/icons'
-import { openCulqiCheckout } from '../../lib/culqi/checkout'
+import { CulqiCardCheckoutForm } from '../ventas/CulqiCardCheckoutForm'
 
 export interface CulqiCheckoutModalProps {
   isOpen: boolean
@@ -53,45 +51,34 @@ export function CulqiCheckoutModal({
     }
   }
 
-  const handleOpenPasarela = () => {
+  const handleTokenReady = async (tokenId: string, cardEmail: string) => {
     setError(null)
-    void openCulqiCheckout({
-      title: `Stockia WMS · ${nombreNegocio}`,
-      amountSoles: monto,
-      onToken: async (tokenId, tokenEmail) => {
-        setIsProcessing(true)
-        setError(null)
-        try {
-          const res = await fetch('/api/culqi/charge', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              kind: 'registro',
-              tokenId,
-              email: email || tokenEmail,
-              nombreNegocio,
-            }),
-          })
-          const payload = (await res.json()) as { chargeId?: string; error?: string }
-          if (!res.ok || !payload.chargeId) {
-            setError(payload.error || 'No se pudo procesar el cobro en Culqi Sandbox.')
-            setIsProcessing(false)
-            return
-          }
-          setIsSuccess(true)
-          setTimeout(() => {
-            onSuccess(payload.chargeId!)
-          }, 500)
-        } catch {
-          setError('Error de conexión con el servidor al validar el cobro Culqi.')
-          setIsProcessing(false)
-        }
-      },
-      onError: (msg) => {
-        setError(msg)
+    setIsProcessing(true)
+    try {
+      const res = await fetch('/api/culqi/charge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'registro',
+          tokenId,
+          email: cardEmail || email,
+          nombreNegocio,
+        }),
+      })
+      const payload = (await res.json()) as { chargeId?: string; error?: string }
+      if (!res.ok || !payload.chargeId) {
+        setError(payload.error || 'No se pudo procesar el cargo en Culqi Sandbox.')
         setIsProcessing(false)
-      },
-    })
+        return
+      }
+      setIsSuccess(true)
+      setTimeout(() => {
+        onSuccess(payload.chargeId!)
+      }, 450)
+    } catch {
+      setError('Error de conexión con el servidor al validar el cobro Culqi.')
+      setIsProcessing(false)
+    }
   }
 
   return (
@@ -106,7 +93,7 @@ export function CulqiCheckoutModal({
           <div>
             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#E6EFE9] text-[#2A7A4C] text-[10px] font-semibold tracking-wider uppercase mb-1">
               <ShieldCheck className="w-3 h-3" />
-              <span>Culqi Checkout · Sandbox Real</span>
+              <span>Culqi API · Modo Sandbox</span>
             </div>
             <h2 id="culqi-modal-title" className="text-lg font-semibold tracking-tight text-[#16201C]">
               Activación de Cuenta Stockia
@@ -145,41 +132,22 @@ export function CulqiCheckoutModal({
             </div>
           )}
 
-          <div className="p-3.5 bg-[#FAFAF7] border border-[#E7E5DF] rounded-[8px] space-y-1.5 text-[12px] text-[#16201C]">
-            <p className="font-semibold">Datos de prueba para Culqi Sandbox (sin cobro real):</p>
-            <p className="text-[#6B7A72]">
-              Tarjeta Visa: <strong className="text-[#16201C]">4111 1111 1111 1111</strong> · Vence:{' '}
-              <strong className="text-[#16201C]">12/28</strong> · CVV:{' '}
-              <strong className="text-[#16201C]">123</strong>
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleOpenPasarela}
-            disabled={isProcessing || isSuccess}
-            className="w-full py-2.5 px-4 rounded-[8px] bg-[#16201C] hover:bg-[#23322C] text-white text-sm font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-sm"
-          >
-            {isProcessing || isSuccess ? (
-              <>
-                {isSuccess ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#8CD9AD]" />
-                ) : (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                )}
-                <span>{isSuccess ? '¡Cargo aprobado en Culqi!' : 'Confirmando cargo en Culqi...'}</span>
-              </>
-            ) : (
-              <>
-                <CreditCard className="w-4 h-4" />
-                <span>Abrir Culqi Checkout (S/ {monto.toFixed(2)})</span>
-              </>
-            )}
-          </button>
-
-          <p className="text-[11px] text-[#6B7A72] text-center leading-relaxed">
-            La tokenización ocurre directo en la pasarela oficial de Culqi y el cargo queda registrado en tu CulqiPanel de pruebas.
-          </p>
+          {isSuccess ? (
+            <div className="p-4 rounded-[10px] bg-[#E6EFE9] border border-[#BFE0CA] text-center space-y-1.5">
+              <CheckCircle2 className="w-7 h-7 text-[#2A7A4C] mx-auto" />
+              <p className="text-sm font-semibold text-[#16201C]">¡Pago de prueba aprobado!</p>
+              <p className="text-xs text-[#6B7A72]">Creando tu empresa y cuenta administradora...</p>
+            </div>
+          ) : (
+            <CulqiCardCheckoutForm
+              monto={monto}
+              defaultEmail={email}
+              defaultHolder={nombreNegocio ? nombreNegocio.toUpperCase() : 'ADMINISTRADOR STOCKIA'}
+              submitLabel={`Pagar S/ ${monto.toFixed(2)} y Registrar`}
+              onTokenReady={handleTokenReady}
+              disabled={isProcessing}
+            />
+          )}
         </div>
       </div>
     </div>
