@@ -409,7 +409,10 @@ export async function buildDeterministicFallbackAnswer(
   profile: AuthenticatedProfile,
   ctx: EmpresaContextSnapshot
 ): Promise<string> {
-  const lower = userText.toLowerCase()
+  const lower = userText
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
 
   if (/vend|caja|ingreso|cuanto.*hoy|factur/.test(lower)) {
     const periodo = /mes/.test(lower) ? 'mes' : /semana|7/.test(lower) ? '7dias' : 'hoy'
@@ -431,11 +434,23 @@ export async function buildDeterministicFallbackAnswer(
     return `Stock actual en ${ctx.empresaNombre}:\n${resumen}\nConsulta todo en /admin/productos.`
   }
 
-  const guia = await executeAssistantTool('consultar_guia_modulo', { tema: lower }, profile)
-  const mods = (guia.modulos as Array<{ ruta: string; instruccion: string; permitido_para_tu_rol: boolean }>) || []
-  const primero = mods.find((m) => m.permitido_para_tu_rol) || mods[0]
-  if (primero) {
-    return `${primero.instruccion}`
+  const matchedGuide = MODULE_GUIDES.find(
+    (g) => g.keys.some((k) => lower.includes(k)) || lower.includes(g.route)
+  )
+  if (matchedGuide) {
+    return matchedGuide.roles.includes(profile.rol)
+      ? matchedGuide.guide
+      : `${matchedGuide.guide} (Nota: tu rol "${profile.rol}" tiene acceso restringido a este módulo).`
   }
-  return `Soy el asistente de ${ctx.empresaNombre} en Stockia WMS. Pregúntame dónde está un módulo (ej. POS, Kardex, Devoluciones) o consulta ventas y stock actual.`
+
+  const hasAiKeys = Boolean(
+    process.env.GEMINI_API_KEY?.trim() ||
+      process.env.GOOGLE_API_KEY?.trim() ||
+      process.env.GROQ_API_KEY?.trim()
+  )
+  const hint = hasAiKeys
+    ? 'Estoy en modo de consulta directa temporalmente.'
+    : 'Aún falta configurar GEMINI_API_KEY o GROQ_API_KEY en el servidor para respuestas conversacionales libres.'
+
+  return `Hola, soy el asistente de ${ctx.empresaNombre} en Stockia WMS.\n${hint}\n\nMientras tanto puedes preguntarme:\n• "¿Dónde está el POS / Kardex / Devoluciones?"\n• "¿Cuánto se vendió hoy o este mes?"\n• "¿Qué productos tienen stock bajo?"`
 }
