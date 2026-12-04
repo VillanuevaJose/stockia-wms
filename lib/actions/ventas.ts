@@ -6,6 +6,7 @@ import { createClient } from '../supabase/server'
 import { createAdminClient } from '../supabase/admin'
 import { invalidateFastCache } from '../cache/fast-cache'
 import { getActiveUserProfile, requireRoleProfile } from '../auth'
+import { getCulqiSecretKey, verifyCulqiCharge } from '../culqi/server'
 
 const itemVentaSchema = z.object({
   producto_id: z.string().uuid(),
@@ -203,6 +204,21 @@ export async function registrarVentaAction(
       cantidad,
       precio_unitario: precio,
     })
+  }
+
+  // Verificar el cargo real en Culqi antes de emitir el comprobante
+  if (validated.data.metodo_pago === 'CULQI' && getCulqiSecretKey()) {
+    const chargeId = validated.data.culqi_charge_id?.trim() || ''
+    if (!chargeId) {
+      return { success: false, error: 'Falta el comprobante de pago de Culqi.' }
+    }
+    const check = await verifyCulqiCharge({
+      chargeId,
+      expectedAmountCents: Math.round(totalCalculado * 100),
+    })
+    if (!check.ok) {
+      return { success: false, error: check.error || 'No se pudo verificar el pago en Culqi.' }
+    }
   }
 
   // Ejecutar función transaccional atómica de venta en Supabase

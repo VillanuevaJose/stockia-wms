@@ -33,6 +33,7 @@ import {
   saveCatalogSnapshot,
   type OfflineSaleEntry,
 } from '../../lib/offline/pos-queue'
+import { openCulqiCheckout } from '../../lib/culqi/checkout'
 import { PosCameraModal, PosArqueoCajaModal, PosVentaExitosa } from './pos'
 import type { VentaExitosaData } from './pos/PosVentaExitosa'
 
@@ -543,10 +544,8 @@ export function PuntoDeVenta({
       })
     }
 
-    startSubmit(async () => {
+    const registrarVentaEnSistema = async (culqiChargeId?: string) => {
       const idempotencyKey = crypto.randomUUID()
-      const culqiChargeId =
-        metodoPago === 'CULQI' ? `chr_sim_${Date.now().toString().slice(-8)}` : undefined
 
       const armarComprobanteLocal = (params: {
         id: string
@@ -704,6 +703,56 @@ export function PuntoDeVenta({
         // Si falla la red durante el cobro, resguardar en cola Offline
         await guardarEnColaOffline()
       }
+    }
+
+    if (metodoPago === 'CULQI') {
+      if (!isOnline) {
+        setErrorMsg('El cobro con Culqi requiere conexión a internet. Usa Efectivo o Transferencia sin internet.')
+        return
+      }
+
+      void openCulqiCheckout({
+        title: negocioInfo?.nombre || 'Stockia POS',
+        amountSoles: total,
+        onToken: (tokenId, tokenEmail) => {
+          startSubmit(async () => {
+            try {
+              const chargeRes = await fetch('/api/culqi/charge', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  kind: 'pos',
+                  tokenId,
+                  email: tokenEmail,
+                  almacen_id: selectedAlmacenId || undefined,
+                  cliente_id: selectedClienteId || null,
+                  serie,
+                  items: itemsSnapshot.map((i) => ({ producto_id: i.id, cantidad: i.cantidad })),
+                }),
+              })
+              const chargePayload = (await chargeRes.json()) as {
+                chargeId?: string
+                error?: string
+              }
+              if (!chargeRes.ok || !chargePayload.chargeId) {
+                setErrorMsg(chargePayload.error || 'Culqi rechazó el cargo de prueba.')
+                return
+              }
+              await registrarVentaEnSistema(chargePayload.chargeId)
+            } catch {
+              setErrorMsg('Error de conexión al procesar el cobro con Culqi.')
+            }
+          })
+        },
+        onError: (msg) => {
+          setErrorMsg(msg)
+        },
+      })
+      return
+    }
+
+    startSubmit(async () => {
+      await registrarVentaEnSistema()
     })
   }
 
@@ -1186,7 +1235,7 @@ export function PuntoDeVenta({
                           <span>Tarjeta con Culqi</span>
                         </span>
                         <span className="text-[10px] uppercase font-sans font-semibold px-1.5 py-0.5 rounded bg-[#E8A33D]/20 text-[#16201C]">
-                          {isCulqiSandbox ? 'Modo Simulación / Sandbox' : 'Activo'}
+                          {isCulqiSandbox ? 'Culqi Sandbox' : 'Activo'}
                         </span>
                       </button>
                     )}

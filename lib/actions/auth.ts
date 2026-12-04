@@ -5,6 +5,7 @@ import { createClient } from '../supabase/server'
 import { createAdminClient } from '../supabase/admin'
 import { loginSchema, registroSchema } from '../validations/auth'
 import { invalidateFastCache } from '../cache/fast-cache'
+import { getCulqiSecretKey, REGISTRO_PLAN_CENTS, verifyCulqiCharge } from '../culqi/server'
 
 export type AuthState = {
   success?: boolean
@@ -112,6 +113,19 @@ export async function registrarUsuarioAction(
     return {
       success: false,
       error: 'Identificador de cargo de prueba inválido.',
+    }
+  }
+
+  if (culqiChargeId && getCulqiSecretKey()) {
+    const check = await verifyCulqiCharge({
+      chargeId: culqiChargeId,
+      expectedAmountCents: REGISTRO_PLAN_CENTS,
+    })
+    if (!check.ok) {
+      return {
+        success: false,
+        error: check.error || 'No se pudo validar el cargo en Culqi Sandbox.',
+      }
     }
   }
 
