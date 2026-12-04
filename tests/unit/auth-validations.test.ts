@@ -81,6 +81,23 @@ describe('Validaciones de Autenticación Zod', () => {
       if (!rucInvalido.success) {
         expect(rucInvalido.error.issues[0].message).toContain('11 dígitos numéricos')
       }
+
+      const rucPrefijoFalso = registroSchema.safeParse({
+        ...validData,
+        ruc: '99999999999',
+      })
+      expect(rucPrefijoFalso.success).toBe(false)
+    })
+
+    it('normaliza el correo a minúsculas y quita espacios', () => {
+      const res = registroSchema.safeParse({
+        ...validData,
+        email: '  ADMIN@Ferreteria.PE ',
+      })
+      expect(res.success).toBe(true)
+      if (res.success) {
+        expect(res.data.email).toBe('admin@ferreteria.pe')
+      }
     })
   })
 })

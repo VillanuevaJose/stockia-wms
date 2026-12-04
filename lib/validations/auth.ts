@@ -4,6 +4,7 @@ export const loginSchema = z.object({
   email: z
     .string()
     .trim()
+    .toLowerCase()
     .min(1, 'El correo electrónico es requerido')
     .email('Ingresa un correo electrónico corporativo válido'),
   password: z
@@ -31,12 +32,13 @@ export const registroSchema = z
       .trim()
       .optional()
       .refine(
-        (val) => !val || /^[0-9]{11}$/.test(val),
-        'El RUC debe tener exactamente 11 dígitos numéricos'
+        (val) => !val || /^(10|15|17|20)[0-9]{9}$/.test(val),
+        'El RUC debe tener 11 dígitos numéricos válidos (iniciar con 10, 15, 17 o 20)'
       ),
     email: z
       .string()
       .trim()
+      .toLowerCase()
       .min(1, 'El correo electrónico es requerido')
       .email('Ingresa un correo electrónico corporativo válido'),
     password: z

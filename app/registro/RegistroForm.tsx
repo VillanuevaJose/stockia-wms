@@ -3,6 +3,7 @@
 import { useActionState, useState, useMemo, useRef, startTransition } from 'react'
 import Link from 'next/link'
 import { registrarUsuarioAction, type AuthState } from '../../lib/actions/auth'
+import { registroSchema } from '../../lib/validations/auth'
 import { Alert } from '../../components/ui'
 import {
   Users,
@@ -82,13 +83,8 @@ export function RegistroForm() {
     return password.length > 0 && confirmPassword.length > 0 && password === confirmPassword
   }, [password, confirmPassword])
 
-  // Interceptar envío para requerir pago simulado de Culqi antes de crear la empresa
+  // Validar con el mismo esquema Zod del servidor antes de abrir Culqi o enviar al backend
   const handleFormSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    if (culqiChargeId) {
-      return
-    }
-
-    e.preventDefault()
     setClientError(null)
     setClientFieldErrors({})
 
@@ -101,36 +97,37 @@ export function RegistroForm() {
     const ruc = rucVal.trim()
     const correo = String(formData.get('email') || '').trim()
 
-    const errors: Record<string, string> = {}
+    const parsed = registroSchema.safeParse({
+      nombre_completo: nombre,
+      nombre_negocio: negocio,
+      ruc: ruc || undefined,
+      email: correo,
+      password,
+      confirmarPassword: confirmPassword,
+      culqi_charge_id: culqiChargeId || undefined,
+    })
 
-    if (!nombre) {
-      errors.nombre_completo = 'Ingresa tu nombre y apellidos.'
-    }
-    if (!negocio) {
-      errors.nombre_negocio = 'Ingresa el nombre de la empresa o negocio.'
-    }
-    if (ruc && !/^[0-9]{11}$/.test(ruc)) {
-      errors.ruc = 'El RUC debe tener exactamente 11 dígitos numéricos.'
-    }
-    if (!correo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
-      errors.email = 'Ingresa un correo institucional válido.'
-    }
-    if (password.length < 8) {
-      errors.password = 'La contraseña debe tener al menos 8 caracteres.'
-    }
-    if (password !== confirmPassword) {
-      errors.confirm_password = 'Las contraseñas no coinciden.'
-    }
-
-    if (Object.keys(errors).length > 0) {
+    if (!parsed.success) {
+      e.preventDefault()
+      const errors: Record<string, string> = {}
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0]?.toString()
+        if (key && !errors[key]) {
+          errors[key] = issue.message
+        }
+      }
       setClientFieldErrors(errors)
       setClientError('Por favor corrige los campos señalados.')
       return
     }
 
-    // Guardar referencias para el modal y abrir checkout
-    setNombreNegocio(negocio)
-    setEmail(correo)
+    if (culqiChargeId) {
+      return
+    }
+
+    e.preventDefault()
+    setNombreNegocio(parsed.data.nombre_negocio)
+    setEmail(parsed.data.email)
     setIsCulqiModalOpen(true)
   }
 
@@ -208,7 +205,7 @@ export function RegistroForm() {
             <div className="flex items-center gap-2">
               <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
               <span>
-                Pago simulado aprobado:{' '}
+                Pago Culqi Sandbox verificado:{' '}
                 <strong className="font-sans font-semibold text-[11px]">{culqiChargeId}</strong>
               </span>
             </div>
@@ -389,7 +386,10 @@ export function RegistroForm() {
             </button>
           </div>
 
-          {/* Micro-barras de fortaleza */}
+          {/* Micro-barras de fortaleza y requisitos */}
+          <p className="mt-1.5 text-[11px] text-[#8f8f8f]">
+            Debe incluir mínimo 8 caracteres, mayúscula, minúscula, número y símbolo (*, $, @, #).
+          </p>
           {password.length > 0 && (
             <div className="mt-2" aria-live="polite">
               <div className="flex items-center justify-between text-[11px] text-[#8f8f8f] mb-1">
@@ -437,9 +437,9 @@ export function RegistroForm() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Repite la contraseña"
-              aria-invalid={!!(clientFieldErrors.confirm_password || state?.fieldErrors?.confirmarPassword)}
+              aria-invalid={!!(clientFieldErrors.confirmarPassword || state?.fieldErrors?.confirmarPassword)}
               className={`w-full rounded-[6px] border bg-white pl-9 pr-10 py-2 text-[13px] text-[#171717] placeholder:text-[#8f8f8f] transition-all focus:outline-none focus:ring-1 focus:ring-[#171717] focus:border-[#171717] ${
-                clientFieldErrors.confirm_password || state?.fieldErrors?.confirmarPassword
+                clientFieldErrors.confirmarPassword || state?.fieldErrors?.confirmarPassword
                   ? 'border-[#e5484d] focus:border-[#e5484d] focus:ring-[#e5484d]'
                   : 'border-[#ebebeb] hover:border-[#a8a8a8]'
               }`}
@@ -453,9 +453,9 @@ export function RegistroForm() {
               {showConfirmPassword ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
           </div>
-          {(clientFieldErrors.confirm_password || state?.fieldErrors?.confirmarPassword) && (
+          {(clientFieldErrors.confirmarPassword || state?.fieldErrors?.confirmarPassword) && (
             <p role="alert" className="mt-1 text-[12px] text-[#e5484d] font-normal">
-              {clientFieldErrors.confirm_password || state?.fieldErrors?.confirmarPassword}
+              {clientFieldErrors.confirmarPassword || state?.fieldErrors?.confirmarPassword}
             </p>
           )}
           {confirmPassword.length > 0 && (
@@ -468,11 +468,6 @@ export function RegistroForm() {
                 <span className="text-[#d97706]">Las contraseñas no coinciden</span>
               )}
             </div>
-          )}
-          {state?.fieldErrors?.confirmarPassword && (
-            <p role="alert" className="mt-1 text-[12px] text-[#e5484d] font-normal">
-              {state.fieldErrors.confirmarPassword}
-            </p>
           )}
         </div>
 
