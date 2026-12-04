@@ -31,6 +31,7 @@ describe('Guardrails y Multi-Tenant del Asistente IA Stockia', () => {
       politicaDias: 7,
       exigirSellado: true,
       permitirParcial: true,
+      culqiSandbox: true,
       sedes: [{ id: 'a-1', nombre: 'Sede Norte', es_principal: true }],
     })
 
@@ -38,6 +39,12 @@ describe('Guardrails y Multi-Tenant del Asistente IA Stockia', () => {
     expect(prompt).toContain('rol: vendedor')
     expect(prompt).toContain('Sede Norte (Principal)')
     expect(prompt).toContain('Fecha actual del sistema (Perú):')
+    expect(prompt).toContain('SANDBOX')
+    expect(prompt).toContain('NO transmite en vivo a OSE/SOL')
+    expect(prompt).not.toContain('/admin/auditoria')
+    expect(prompt).not.toContain('/admin/usuarios')
+    expect(prompt).not.toContain('/admin/compras')
+    expect(prompt).not.toContain('/admin/configuracion')
     expect(prompt).not.toContain('lucia@ejemplo.pe')
   })
 })

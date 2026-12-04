@@ -96,16 +96,16 @@ export const STOCKIA_ASSISTANT_TOOLS: AssistantToolDeclaration[] = [
 
 const MODULE_GUIDES: Array<{ keys: string[]; route: string; roles: string[]; guide: string }> = [
   {
-    keys: ['pos', 'punto de venta', 'vender', 'cobrar', 'boleta', 'factura', 'ticket', 'culqi', 'offline'],
+    keys: ['pos', 'punto de venta', 'vender', 'cobrar', 'boleta', 'factura', 'ticket', 'culqi', 'offline', 'sin internet'],
     route: '/vendedor',
     roles: ['admin', 'vendedor'],
-    guide: 'Ve al menú Compras y Ventas > Punto de Venta (/vendedor, o presiona Ctrl+Q). Ahí cobras con Efectivo, Yape o Tarjeta, imprimes el ticket 80mm y vendes incluso sin internet.',
+    guide: 'Ve al menú Compras y Ventas > Punto de Venta (/vendedor, o presiona Ctrl+Q). Ahí emites boletas/facturas, cobras en Efectivo, Yape o Tarjeta (Culqi) y vendes sin internet con cola local e idempotencia anti-duplicados.',
   },
   {
-    keys: ['devolucion', 'reembolso', 'nota de credito', 'nc', 'cambio', 'boleta tirada', 'historial venta', 'sunat', 'declarar', 'impuesto', 'xml', 'cobro doble', 'duplicado', 'colgo'],
+    keys: ['devolucion', 'reembolso', 'nota de credito', 'nc', 'cambio', 'boleta tirada', 'historial venta', 'sunat', 'declarar', 'impuesto', 'xml', 'cdr', 'ose', 'cobro doble', 'duplicado', 'colgo', 'arqueo'],
     route: '/admin/ventas',
     roles: ['admin', 'vendedor'],
-    guide: 'Entra a Compras y Ventas > Ventas y Despachos (/admin/ventas). Ahí revisas boletas/facturas, confirmas si un cobro salió duplicado, descargas el XML para SUNAT o emites una Nota de Crédito desde Devolver.',
+    guide: 'Entra a Compras y Ventas > Ventas y Despachos (/admin/ventas). Ahí verificas ventas del día, descargas XML UBL 2.1 y QR (Stockia no transmite en vivo a OSE/SOL ni recibe CDR automático) o emites Notas de Crédito desde Devolver.',
   },
   {
     keys: ['producto', 'catalogo', 'sku', 'precio', 'carga masiva', 'csv'],
@@ -114,34 +114,34 @@ const MODULE_GUIDES: Array<{ keys: string[]; route: string; roles: string[]; gui
     guide: 'Entra a Catálogo > Productos y Stock (/admin/productos) para revisar precios, existencias totales o registrar artículos nuevos.',
   },
   {
-    keys: ['kardex', 'movimiento', 'entrada', 'salida', 'sunat 13.1', 'sunat', 'declarar'],
+    keys: ['kardex', 'movimiento', 'entrada', 'salida', 'sunat 13.1', 'formato 13.1', '13.1'],
     route: '/admin/movimientos',
     roles: ['admin', 'almacenero'],
-    guide: 'Entra a Operación > Kardex y Movimientos (/admin/movimientos) para ver ingresos y salidas y sacar el reporte de inventario SUNAT 13.1.',
+    guide: 'Entra a Operación > Kardex y Movimientos (/admin/movimientos) para ver ingresos y salidas valorizados y exportar el Formato 13.1 de SUNAT.',
   },
   {
-    keys: ['inventario fisico', 'conteo', 'ciego', 'fefo', 'lote', 'vencimiento'],
+    keys: ['inventario fisico', 'conteo', 'ciego', 'fefo', 'lote', 'vencimiento', 'vence', 'por vencer'],
     route: '/admin/inventario',
     roles: ['admin', 'almacenero'],
-    guide: 'Entra a Operación > Inventario Físico (/admin/inventario) para hacer conteos de almacén o revisar lotes por fecha de vencimiento.',
+    guide: 'Entra a Operación > Inventario Físico (/admin/inventario) para hacer conteos de almacén y controlar lotes FEFO por fecha de vencimiento.',
   },
   {
-    keys: ['compra', 'rop', 'reabastecimiento', 'proveedor', 'orden'],
+    keys: ['compra', 'rop', 'cobertura', 'dias de cobertura', 'reposicion', 'reabastecimiento', 'proveedor', 'orden'],
     route: '/admin/compras',
     roles: ['admin', 'almacenero'],
-    guide: 'Entra a Compras y Ventas > Compras y Abastecimiento (/admin/compras) para registrar facturas de compra y ver qué productos necesitan reposición.',
+    guide: 'Entra a Compras y Ventas > Compras y Abastecimiento (/admin/compras) para ver días de cobertura (ROP), alertas de reposición y registrar órdenes/facturas de compra a proveedores.',
   },
   {
-    keys: ['sede', 'almacen', 'traslado', 'guia', 'epod'],
+    keys: ['sede', 'almacen', 'traslado', 'transferencia', 'otra sede', 'guia', 'epod'],
     route: '/admin/almacenes',
     roles: ['admin', 'almacenero'],
-    guide: 'Entra a Administración > Almacenes y Sedes (/admin/almacenes) para enviar mercadería entre locales y ver guías de traslado.',
+    guide: 'Entra a Administración > Almacenes y Sedes (/admin/almacenes) para solicitar o despachar traslados entre sedes y ver guías de transferencia.',
   },
   {
     keys: ['respaldo', 'backup', 'json', 'api key', 'politica', 'configuracion'],
     route: '/admin/configuracion',
     roles: ['admin'],
-    guide: 'Entra a Administración > Configuración de Empresa (/admin/configuracion) para editar datos fiscales, días de devolución o descargar/cargar respaldos.',
+    guide: 'Entra a Administración > Configuración de Empresa (/admin/configuracion) para editar días/reglas de devolución, gestionar API Keys o descargar respaldos .json.',
   },
   {
     keys: ['usuario', 'rol', 'vendedor', 'invitacion'],
@@ -153,12 +153,12 @@ const MODULE_GUIDES: Array<{ keys: string[]; route: string; roles: string[]; gui
     keys: ['auditoria', 'log', 'anomalia'],
     route: '/admin/auditoria',
     roles: ['admin'],
-    guide: 'Entra a Administración > Auditoría del Sistema (/admin/auditoria) para revisar el historial de acciones y alertas.',
+    guide: 'Entra a Administración > Auditoría del Sistema (/admin/auditoria) para revisar el historial inmutable de acciones y alertas.',
   },
   {
     keys: ['dashboard', 'panel', 'inicio', 'resumen'],
     route: '/admin',
-    roles: ['admin', 'almacenero', 'vendedor'],
+    roles: ['admin', 'almacenero'],
     guide: 'Entra a Operación > Panel Principal (/admin) para ver el resumen general de tu empresa.',
   },
 ]
@@ -198,10 +198,16 @@ export interface EmpresaContextSnapshot {
   politicaDias: number
   exigirSellado: boolean
   permitirParcial: boolean
+  culqiSandbox?: boolean
   sedes: Array<{ id: string; nombre: string; es_principal: boolean }>
 }
 
 export async function getEmpresaContext(profile: AuthenticatedProfile): Promise<EmpresaContextSnapshot> {
+  const culqiPub = process.env.NEXT_PUBLIC_CULQI_PUBLIC_KEY || ''
+  const culqiSec = process.env.CULQI_SECRET_KEY || ''
+  const culqiSandbox =
+    !culqiPub || !culqiSec || culqiPub.startsWith('pk_test_') || culqiSec.startsWith('sk_test_')
+
   return withFastCache<EmpresaContextSnapshot>(
     'assistant-empresa-ctx',
     60,
@@ -225,6 +231,7 @@ export async function getEmpresaContext(profile: AuthenticatedProfile): Promise<
         politicaDias: negocio?.politica_reembolso_dias ?? 7,
         exigirSellado: negocio?.exigir_empaque_sellado ?? true,
         permitirParcial: negocio?.permitir_devolucion_parcial ?? true,
+        culqiSandbox,
         sedes: almacenes || [],
       }
     },
@@ -244,11 +251,18 @@ export async function executeAssistantTool(
     const matches = MODULE_GUIDES.filter(
       (g) => g.keys.some((k) => tema.includes(k)) || tema.includes(g.route)
     )
-    const list = (matches.length > 0 ? matches : MODULE_GUIDES).map((m) => ({
-      ruta: m.route,
-      permitido_para_tu_rol: m.roles.includes(profile.rol),
-      instruccion: m.guide,
-    }))
+    const list = (matches.length > 0 ? matches : MODULE_GUIDES).map((m) =>
+      m.roles.includes(profile.rol)
+        ? {
+            ruta: m.route,
+            permitido_para_tu_rol: true,
+            instruccion: m.guide,
+          }
+        : {
+            permitido_para_tu_rol: false,
+            mensaje: `Acceso restringido: tu rol (${profile.rol}) no tiene permiso para ese módulo.`,
+          }
+    )
     return { modulos: list }
   }
 
@@ -502,7 +516,7 @@ export async function buildDeterministicFallbackAnswer(
   if (matchedGuide) {
     return matchedGuide.roles.includes(profile.rol)
       ? matchedGuide.guide
-      : `${matchedGuide.guide} (Nota: tu rol "${profile.rol}" tiene acceso restringido a este módulo).`
+      : `Tu rol (${profile.rol}) no tiene acceso a ese módulo.`
   }
 
   const hasAiKeys = Boolean(

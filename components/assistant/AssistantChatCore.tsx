@@ -11,28 +11,34 @@ export interface ChatMessage {
   routes?: string[]
 }
 
-const CHAT_STORAGE_KEY = 'stockia:assistant-chat:v1'
+type AssistantRole = 'admin' | 'almacenero' | 'vendedor'
 
-const ROUTE_META: Array<{ route: string; label: string }> = [
-  { route: '/admin/configuracion', label: 'Abrir Configuración' },
-  { route: '/admin/movimientos', label: 'Abrir Kardex y Movimientos' },
-  { route: '/admin/inventario', label: 'Abrir Inventario Físico' },
-  { route: '/admin/productos', label: 'Abrir Productos y Stock' },
-  { route: '/admin/almacenes', label: 'Abrir Almacenes y Sedes' },
-  { route: '/admin/proveedores', label: 'Abrir Proveedores' },
-  { route: '/admin/categorias', label: 'Abrir Categorías' },
-  { route: '/admin/auditoria', label: 'Abrir Auditoría' },
-  { route: '/admin/usuarios', label: 'Abrir Usuarios' },
-  { route: '/admin/compras', label: 'Abrir Compras' },
-  { route: '/admin/ventas', label: 'Abrir Ventas y Despachos' },
-  { route: '/vendedor', label: 'Abrir Punto de Venta' },
-  { route: '/admin', label: 'Ir al Panel Principal' },
+const CHAT_STORAGE_KEY_PREFIX = 'stockia:assistant-chat:v1'
+
+const ROUTE_META: Array<{ route: string; label: string; roles: AssistantRole[] }> = [
+  { route: '/admin/configuracion', label: 'Abrir Configuración', roles: ['admin'] },
+  { route: '/admin/movimientos', label: 'Abrir Kardex y Movimientos', roles: ['admin', 'almacenero'] },
+  { route: '/admin/inventario', label: 'Abrir Inventario Físico', roles: ['admin', 'almacenero'] },
+  { route: '/admin/productos', label: 'Abrir Productos y Stock', roles: ['admin', 'almacenero', 'vendedor'] },
+  { route: '/admin/almacenes', label: 'Abrir Almacenes y Sedes', roles: ['admin', 'almacenero'] },
+  { route: '/admin/proveedores', label: 'Abrir Proveedores', roles: ['admin', 'almacenero'] },
+  { route: '/admin/categorias', label: 'Abrir Categorías', roles: ['admin', 'almacenero'] },
+  { route: '/admin/auditoria', label: 'Abrir Auditoría', roles: ['admin'] },
+  { route: '/admin/usuarios', label: 'Abrir Usuarios', roles: ['admin'] },
+  { route: '/admin/compras', label: 'Abrir Compras', roles: ['admin', 'almacenero'] },
+  { route: '/admin/ventas', label: 'Abrir Ventas y Despachos', roles: ['admin', 'vendedor'] },
+  { route: '/vendedor', label: 'Abrir Punto de Venta', roles: ['admin', 'vendedor'] },
+  { route: '/admin', label: 'Ir al Panel Principal', roles: ['admin', 'almacenero'] },
 ]
 
-function extractRoutes(text: string): string[] {
+function extractRoutes(text: string, role: AssistantRole): string[] {
   const found: string[] = []
   for (const item of ROUTE_META) {
-    if (text.includes(item.route) && !found.some((f) => f.startsWith(item.route))) {
+    if (
+      item.roles.includes(role) &&
+      text.includes(item.route) &&
+      !found.some((f) => f.startsWith(item.route))
+    ) {
       found.push(item.route)
     }
   }
@@ -85,6 +91,7 @@ export function AssistantChatCore({
   onNavigate,
   onEmpresaDetected,
 }: AssistantChatCoreProps) {
+  const storageKey = `${CHAT_STORAGE_KEY_PREFIX}:${userRole}`
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -99,8 +106,11 @@ export function AssistantChatCore({
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       try {
-        const raw = sessionStorage.getItem(CHAT_STORAGE_KEY)
-        if (!raw) return
+        const raw = sessionStorage.getItem(storageKey)
+        if (!raw) {
+          setMessages([WELCOME_MESSAGE])
+          return
+        }
         const saved = JSON.parse(raw) as ChatMessage[]
         if (Array.isArray(saved) && saved.length > 0) {
           setMessages(saved)
@@ -110,7 +120,7 @@ export function AssistantChatCore({
       }
     })
     return () => cancelAnimationFrame(frame)
-  }, [])
+  }, [storageKey])
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -118,7 +128,7 @@ export function AssistantChatCore({
 
   const persistMessages = (next: ChatMessage[]) => {
     try {
-      sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(next.slice(-16)))
+      sessionStorage.setItem(storageKey, JSON.stringify(next.slice(-16)))
     } catch {
       // Ignorar errores de cuota
     }
@@ -171,7 +181,7 @@ export function AssistantChatCore({
         id: nextMsgId('a'),
         role: 'assistant',
         content: replyText,
-        routes: extractRoutes(replyText),
+        routes: extractRoutes(replyText, userRole),
       }
       setMessages((prev) => {
         const updated = [...prev, assistantMsg]
