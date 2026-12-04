@@ -24,6 +24,7 @@ import {
   type DetalleVentaCompleto,
   type ResumenCaja,
 } from '../../lib/actions/ventas'
+import QRCode from 'qrcode'
 import {
   enqueueOfflineSale,
   getOfflineSalesQueue,
@@ -33,7 +34,7 @@ import {
   saveCatalogSnapshot,
   type OfflineSaleEntry,
 } from '../../lib/offline/pos-queue'
-import { openCulqiCheckout } from '../../lib/culqi/checkout'
+import { PosCulqiQrModal, type ActiveCulqiQrSession } from './pos/PosCulqiQrModal'
 import { PosCameraModal, PosArqueoCajaModal, PosVentaExitosa } from './pos'
 import type { VentaExitosaData } from './pos/PosVentaExitosa'
 
@@ -130,10 +131,12 @@ export function PuntoDeVenta({
   const [montoRecibido, setMontoRecibido] = useState<string>('')
   const [scannedFeedback, setScannedFeedback] = useState<string | null>(null)
 
-  // Modales de Cámara, Arqueo y Cola Offline
+  // Modales de Cámara, Arqueo, Cola Offline y QR Culqi
   const [isCameraOpen, setIsCameraOpen] = useState(false)
   const [isArqueoOpen, setIsArqueoOpen] = useState(false)
   const [isQueueOpen, setIsQueueOpen] = useState(false)
+  const [qrSession, setQrSession] = useState<ActiveCulqiQrSession | null>(null)
+  const pendingQrSaleRunnerRef = useRef<((culqiChargeId?: string) => Promise<void>) | null>(null)
   const [resumenCaja, setResumenCaja] = useState<ResumenCaja | null>(null)
   const [isLoadingResumen, startResumenTransition] = useTransition()
   const [soloConStock, setSoloConStock] = useState<boolean>(true)
@@ -707,46 +710,44 @@ export function PuntoDeVenta({
 
     if (metodoPago === 'CULQI') {
       if (!isOnline) {
-        setErrorMsg('El cobro con Culqi requiere conexión a internet. Usa Efectivo o Transferencia sin internet.')
+        setErrorMsg('El cobro QR con Culqi requiere conexión a internet. Usa Efectivo o Transferencia sin internet.')
         return
       }
 
-      void openCulqiCheckout({
-        title: negocioInfo?.nombre || 'Stockia POS',
-        amountSoles: total,
-        onToken: (tokenId, tokenEmail) => {
-          startSubmit(async () => {
-            try {
-              const chargeRes = await fetch('/api/culqi/charge', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  kind: 'pos',
-                  tokenId,
-                  email: tokenEmail,
-                  almacen_id: selectedAlmacenId || undefined,
-                  cliente_id: selectedClienteId || null,
-                  serie,
-                  items: itemsSnapshot.map((i) => ({ producto_id: i.id, cantidad: i.cantidad })),
-                }),
-              })
-              const chargePayload = (await chargeRes.json()) as {
-                chargeId?: string
-                error?: string
-              }
-              if (!chargeRes.ok || !chargePayload.chargeId) {
-                setErrorMsg(chargePayload.error || 'Culqi rechazó el cargo de prueba.')
-                return
-              }
-              await registrarVentaEnSistema(chargePayload.chargeId)
-            } catch {
-              setErrorMsg('Error de conexión al procesar el cobro con Culqi.')
-            }
+      startSubmit(async () => {
+        try {
+          const res = await fetch('/api/culqi/sessions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              almacen_id: selectedAlmacenId || undefined,
+              cliente_id: selectedClienteId || null,
+              serie,
+              items: itemsSnapshot.map((i) => ({ producto_id: i.id, cantidad: i.cantidad })),
+            }),
           })
-        },
-        onError: (msg) => {
-          setErrorMsg(msg)
-        },
+          const data = (await res.json()) as {
+            sessionId?: string
+            payPath?: string
+            totalSoles?: number
+            error?: string
+          }
+          if (!res.ok || !data.sessionId || !data.payPath) {
+            setErrorMsg(data.error || 'No se pudo generar el código QR de cobro.')
+            return
+          }
+          const payUrl = `${window.location.origin}${data.payPath}`
+          const qrDataUrl = await QRCode.toDataURL(payUrl, { width: 220, margin: 1 })
+          pendingQrSaleRunnerRef.current = registrarVentaEnSistema
+          setQrSession({
+            sessionId: data.sessionId,
+            payUrl,
+            qrDataUrl,
+            totalSoles: data.totalSoles ?? total,
+          })
+        } catch {
+          setErrorMsg('Error de conexión al generar el código QR Culqi.')
+        }
       })
       return
     }
@@ -1232,7 +1233,7 @@ export function PuntoDeVenta({
                       >
                         <span className="flex items-center gap-1.5">
                           <CreditCard size={14} />
-                          <span>Tarjeta con Culqi</span>
+                          <span>Cobro QR / Link Culqi</span>
                         </span>
                         <span className="text-[10px] uppercase font-sans font-semibold px-1.5 py-0.5 rounded bg-[#E8A33D]/20 text-[#16201C]">
                           {isCulqiSandbox ? 'Culqi Sandbox' : 'Activo'}
@@ -1373,6 +1374,29 @@ export function PuntoDeVenta({
         isLoadingResumen={isLoadingResumen}
         almacenId={selectedAlmacenId || undefined}
         onError={(msg) => setErrorMsg(msg)}
+      />
+
+      {/* ===== MODAL 3: COBRO POR QR / LINK CULQI (CELULAR DEL CLIENTE) ===== */}
+      <PosCulqiQrModal
+        session={qrSession}
+        onPaid={(chargeId) => {
+          setQrSession(null)
+          const runner = pendingQrSaleRunnerRef.current
+          pendingQrSaleRunnerRef.current = null
+          if (runner) {
+            startSubmit(async () => {
+              await runner(chargeId)
+            })
+          }
+        }}
+        onCancel={() => {
+          const sid = qrSession?.sessionId
+          setQrSession(null)
+          pendingQrSaleRunnerRef.current = null
+          if (sid) {
+            void fetch(`/api/culqi/sessions?id=${sid}`, { method: 'DELETE' }).catch(() => undefined)
+          }
+        }}
       />
     </div>
   )
