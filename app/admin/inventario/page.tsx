@@ -41,7 +41,7 @@ export default async function InventarioPage({ searchParams }: InventarioPagePro
         .order('es_principal', { ascending: false }),
       supabase
         .from('productos')
-        .select('id, sku, codigo_barras, nombre, categoria:categorias(nombre)')
+        .select('id, sku, codigo_barras, nombre, categoria:categoria_id(nombre)')
         .eq('negocio_id', profile.negocio_id)
         .eq('activo', true)
         .order('nombre'),
