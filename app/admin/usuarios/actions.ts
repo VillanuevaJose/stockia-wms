@@ -310,3 +310,144 @@ export async function actualizarRolYSedeUsuarioAction(
   revalidatePath('/admin/usuarios')
   return { success: true }
 }
+
+export async function cancelarInvitacionUsuarioAction(
+  usuarioId: string
+): Promise<{ success: boolean; error?: string }> {
+  const idParsed = z.string().uuid('ID de usuario inválido.').safeParse(usuarioId)
+  if (!idParsed.success) {
+    return { success: false, error: 'ID de usuario inválido.' }
+  }
+
+  const auth = await requireRoleProfile(['admin'])
+  if (!auth.ok) {
+    return {
+      success: false,
+      error: auth.error || 'Acceso denegado. Solo un administrador puede cancelar invitaciones.',
+    }
+  }
+
+  if (idParsed.data === auth.profile.id) {
+    return { success: false, error: 'No puedes cancelar ni eliminar tu propio usuario.' }
+  }
+
+  const adminClient = createAdminClient()
+
+  // Verificar que el usuario pertenezca al mismo negocio y no sea administrador
+  const { data: targetUser, error: targetError } = await adminClient
+    .from('usuarios')
+    .select('id, rol, negocio_id')
+    .eq('id', idParsed.data)
+    .eq('negocio_id', auth.profile.negocio_id)
+    .maybeSingle()
+
+  if (targetError || !targetUser) {
+    return { success: false, error: 'Colaborador no encontrado en tu empresa.' }
+  }
+
+  if (targetUser.rol === 'admin') {
+    return { success: false, error: 'No se puede eliminar la cuenta de un administrador.' }
+  }
+
+  // Solo permitir cancelación si la invitación sigue pendiente y nunca inició sesión
+  const { data: authData, error: authFetchError } = await adminClient.auth.admin.getUserById(
+    idParsed.data
+  )
+
+  if (authFetchError) {
+    return {
+      success: false,
+      error: 'No se pudo verificar el estado de activación de la cuenta.',
+    }
+  }
+
+  const authUser = authData?.user
+  if (authUser) {
+    const yaActivo =
+      Boolean(authUser.user_metadata?.password_set) || Boolean(authUser.last_sign_in_at)
+    if (yaActivo) {
+      return {
+        success: false,
+        error:
+          'Este colaborador ya activó o inició sesión en su cuenta. Por trazabilidad solo puedes desactivarlo.',
+      }
+    }
+  }
+
+  // Bloquear si existe cualquier actividad operativa registrada bajo este usuario
+  const [ventasRes, comprasRes, movsRes, trasladosRes, auditoriaRes] = await Promise.all([
+    adminClient.from('venta').select('id', { count: 'exact', head: true }).eq('usuario_id', idParsed.data),
+    adminClient.from('compra').select('id', { count: 'exact', head: true }).eq('usuario_id', idParsed.data),
+    adminClient
+      .from('movimiento_inventario')
+      .select('id', { count: 'exact', head: true })
+      .eq('usuario_id', idParsed.data),
+    adminClient
+      .from('solicitud_traslado')
+      .select('id', { count: 'exact', head: true })
+      .or(`usuario_emisor_id.eq.${idParsed.data},usuario_receptor_id.eq.${idParsed.data}`),
+    adminClient
+      .from('auditoria')
+      .select('id', { count: 'exact', head: true })
+      .eq('usuario_id', idParsed.data),
+  ])
+
+  const checkErrors = [
+    ventasRes.error,
+    comprasRes.error,
+    movsRes.error,
+    trasladosRes.error,
+    auditoriaRes.error,
+  ].filter(Boolean)
+
+  if (checkErrors.length > 0) {
+    return {
+      success: false,
+      error: 'No se pudo verificar el historial operativo antes de cancelar la invitación.',
+    }
+  }
+
+  const totalActividad =
+    (ventasRes.count || 0) +
+    (comprasRes.count || 0) +
+    (movsRes.count || 0) +
+    (trasladosRes.count || 0) +
+    (auditoriaRes.count || 0)
+
+  if (totalActividad > 0) {
+    return {
+      success: false,
+      error:
+        'Este usuario tiene actividad registrada en el sistema. Por auditoría solo puedes desactivarlo.',
+    }
+  }
+
+  if (authUser) {
+    const { error: deleteAuthError } = await adminClient.auth.admin.deleteUser(idParsed.data)
+    if (deleteAuthError) {
+      return {
+        success: false,
+        error: deleteAuthError.message || 'No se pudo eliminar la invitación en Auth.',
+      }
+    }
+  }
+
+  // Garantiza limpieza del perfil si no existía el usuario en Auth (idempotente tras CASCADE)
+  const { error: deleteProfileError } = await adminClient
+    .from('usuarios')
+    .delete()
+    .eq('id', idParsed.data)
+    .eq('negocio_id', auth.profile.negocio_id)
+    .neq('rol', 'admin')
+
+  if (deleteProfileError) {
+    return {
+      success: false,
+      error: deleteProfileError.message || 'No se pudo eliminar el perfil pendiente.',
+    }
+  }
+
+  invalidateFastCache('usuarios', auth.profile.negocio_id)
+  revalidatePath('/admin/usuarios')
+  return { success: true }
+}

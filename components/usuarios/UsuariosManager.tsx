@@ -1,12 +1,14 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Plus, X, Loader2, Users, AlertTriangle, Edit, Warehouse, CheckCircle2 } from '../ui/icons'
+import { useRouter } from 'next/navigation'
+import { Plus, X, Loader2, Users, AlertTriangle, Edit, Warehouse, CheckCircle2, Trash2 } from '../ui/icons'
 import { toast } from '../ui/Toast'
 import {
   crearUsuarioAction,
   toggleUsuarioActivoAction,
   actualizarRolYSedeUsuarioAction,
+  cancelarInvitacionUsuarioAction,
 } from '../../app/admin/usuarios/actions'
 import { obtenerEnlaceInvitacionAction } from '../../app/activar/actions'
 import type { UsuarioRow, AlmacenDetailRow } from '../../lib/queries/operaciones'
@@ -18,6 +20,7 @@ interface Props {
 }
 
 export function UsuariosManager({ usuarios, almacenes = [], currentUserId }: Props) {
+  const router = useRouter()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<UsuarioRow | null>(null)
   const [selectedRol, setSelectedRol] = useState<'admin' | 'almacenero' | 'vendedor'>('vendedor')
@@ -26,6 +29,7 @@ export function UsuariosManager({ usuarios, almacenes = [], currentUserId }: Pro
   const [isPendingToggle, startTransitionToggle] = useTransition()
   const [isPendingCreate, startTransitionCreate] = useTransition()
   const [isPendingAssign, startTransitionAssign] = useTransition()
+  const [cancelandoId, setCancelandoId] = useState<string | null>(null)
 
   const [toggleError, setToggleError] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
@@ -48,6 +52,33 @@ export function UsuariosManager({ usuarios, almacenes = [], currentUserId }: Pro
       toast.error('Error al copiar el enlace.')
     } finally {
       setCopiandoEmail(null)
+    }
+  }
+
+  const handleCancelarInvitacion = async (u: UsuarioRow) => {
+    const confirmado = window.confirm(
+      `¿Cancelar la invitación pendiente de ${u.nombre_completo} (${u.email})?\n\nEsto eliminará la invitación sin usar y liberará el correo para reenviarlo correctamente.`
+    )
+    if (!confirmado) return
+
+    setToggleError(null)
+    setCancelandoId(u.id)
+    try {
+      const res = await cancelarInvitacionUsuarioAction(u.id)
+      if (res.success) {
+        toast.success('Invitación pendiente cancelada correctamente.')
+        router.refresh()
+      } else {
+        const msg = res.error || 'No se pudo cancelar la invitación.'
+        setToggleError(msg)
+        toast.error(msg)
+      }
+    } catch {
+      const msg = 'Error de conexión al cancelar la invitación.'
+      setToggleError(msg)
+      toast.error(msg)
+    } finally {
+      setCancelandoId(null)
     }
   }
 
@@ -317,14 +348,31 @@ export function UsuariosManager({ usuarios, almacenes = [], currentUserId }: Pro
                           </button>
 
                           {!isSelf && u.rol !== 'admin' ? (
-                            <button
-                              type="button"
-                              disabled={isPendingToggle}
-                              onClick={() => handleToggle(u.id, u.activo)}
-                              className="text-[12px] text-[#6B7A72] hover:text-[#16201C] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              {u.activo ? 'Desactivar' : 'Activar'}
-                            </button>
+                            u.is_pending ? (
+                              <button
+                                type="button"
+                                disabled={cancelandoId === u.id}
+                                onClick={() => handleCancelarInvitacion(u)}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-2 py-1 rounded-[5px] transition-colors cursor-pointer shadow-2xs disabled:opacity-50"
+                                title="Cancelar invitación pendiente que aún no ha sido activada"
+                              >
+                                {cancelandoId === u.id ? (
+                                  <Loader2 size={11} className="animate-spin" />
+                                ) : (
+                                  <Trash2 size={11} />
+                                )}
+                                <span>Cancelar</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isPendingToggle}
+                                onClick={() => handleToggle(u.id, u.activo)}
+                                className="text-[12px] text-[#6B7A72] hover:text-[#16201C] underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {u.activo ? 'Desactivar' : 'Activar'}
+                              </button>
+                            )
                           ) : (
                             <span className="text-[11px] text-[#6B7A72]/50 italic">Inmutable</span>
                           )}
