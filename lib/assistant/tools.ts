@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { withFastCache } from '@/lib/cache/fast-cache'
+import { getAnomaliasOperativas } from '@/lib/queries/anomalias'
 import type { AuthenticatedProfile } from '@/lib/auth'
 
 export interface AssistantToolDeclaration {
@@ -31,17 +32,26 @@ export const STOCKIA_ASSISTANT_TOOLS: AssistantToolDeclaration[] = [
   {
     name: 'consultar_resumen_ventas',
     description:
-      'Consulta en tiempo real cuánto se vendió en la empresa del usuario en un periodo (hoy, 7dias, mes), incluyendo cantidad de comprobantes y métodos de pago.',
+      'Consulta en tiempo real cuánto se vendió en la empresa en un periodo (hoy, ayer, 7dias, mes), comprobantes válidos y monto de ventas anuladas.',
     parameters: {
       type: 'object',
       properties: {
         periodo: {
           type: 'string',
           description: 'Rango de tiempo en hora de Perú',
-          enum: ['hoy', '7dias', 'mes'],
+          enum: ['hoy', 'ayer', '7dias', 'mes'],
         },
       },
       required: ['periodo'],
+    },
+  },
+  {
+    name: 'consultar_alertas_auditoria',
+    description:
+      'Consulta las alertas operativas activas de Auditoría (mermas últimos 30 días, cantidad y monto exacto en S/ de ventas anuladas, y stock fantasma). Solo administrador.',
+    parameters: {
+      type: 'object',
+      properties: {},
     },
   },
   {
@@ -92,10 +102,10 @@ const MODULE_GUIDES: Array<{ keys: string[]; route: string; roles: string[]; gui
     guide: 'Ve al menú Compras y Ventas > Punto de Venta (/vendedor, o presiona Ctrl+Q). Ahí cobras con Efectivo, Yape o Tarjeta, imprimes el ticket 80mm y vendes incluso sin internet.',
   },
   {
-    keys: ['devolucion', 'reembolso', 'nota de credito', 'nc', 'cambio', 'boleta tirada', 'historial venta', 'sunat', 'declarar', 'impuesto', 'xml'],
+    keys: ['devolucion', 'reembolso', 'nota de credito', 'nc', 'cambio', 'boleta tirada', 'historial venta', 'sunat', 'declarar', 'impuesto', 'xml', 'cobro doble', 'duplicado', 'colgo'],
     route: '/admin/ventas',
     roles: ['admin', 'vendedor'],
-    guide: 'Entra a Compras y Ventas > Ventas y Despachos (/admin/ventas). Ahí ves todas tus boletas/facturas, descargas el archivo XML para SUNAT o haces una devolución.',
+    guide: 'Entra a Compras y Ventas > Ventas y Despachos (/admin/ventas). Ahí revisas boletas/facturas, confirmas si un cobro salió duplicado, descargas el XML para SUNAT o emites una Nota de Crédito desde Devolver.',
   },
   {
     keys: ['producto', 'catalogo', 'sku', 'precio', 'carga masiva', 'csv'],
@@ -256,12 +266,33 @@ export async function executeAssistantTool(
     }
   }
 
+  if (name === 'consultar_alertas_auditoria') {
+    if (profile.rol !== 'admin') {
+      return { error: 'Solo el rol Administrador tiene acceso al panel de Auditoría y anomalías.' }
+    }
+    const rep = await getAnomaliasOperativas()
+    return {
+      productos_stock_fantasma: rep.resumen.productos_fantasma,
+      mermas_ultimos_30_dias: rep.resumen.mermas_30d_count,
+      ventas_anuladas_30_dias_cantidad: rep.resumen.ventas_anuladas_30d_count,
+      ventas_anuladas_30_dias_soles: Math.round(rep.resumen.ventas_anuladas_30d_soles * 100) / 100,
+      alertas_activas: rep.alertas.map((a) => ({
+        severidad: a.severidad,
+        titulo: a.titulo,
+        detalle: a.detalle,
+      })),
+      ruta: '/admin/auditoria',
+    }
+  }
+
   if (name === 'consultar_resumen_ventas') {
     if (profile.rol === 'almacenero') {
       return { error: 'Tu rol Almacenero no tiene acceso a montos de ventas. Disponible solo para Vendedor o Administrador.' }
     }
-    const periodo = (['hoy', '7dias', 'mes'].includes(String(args.periodo)) ? String(args.periodo) : 'hoy') as
+    const rawPer = String(args.periodo)
+    const periodo = (['hoy', 'ayer', '7dias', 'mes'].includes(rawPer) ? rawPer : 'hoy') as
       | 'hoy'
+      | 'ayer'
       | '7dias'
       | 'mes'
 
@@ -271,7 +302,14 @@ export async function executeAssistantTool(
       async () => {
         const hoyLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date())
         let desdeIso = `${hoyLima}T00:00:00-05:00`
-        if (periodo === '7dias') {
+        let hastaIso: string | null = null
+
+        if (periodo === 'ayer') {
+          const dAyer = new Date(Date.now() - 86400_000)
+          const fAyer = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(dAyer)
+          desdeIso = `${fAyer}T00:00:00-05:00`
+          hastaIso = `${fAyer}T23:59:59-05:00`
+        } else if (periodo === '7dias') {
           const d = new Date(Date.now() - 6 * 86400_000)
           const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(d)
           desdeIso = `${f}T00:00:00-05:00`
@@ -279,7 +317,7 @@ export async function executeAssistantTool(
           desdeIso = `${hoyLima.slice(0, 7)}-01T00:00:00-05:00`
         }
 
-        const { data: ventas } = await supabase
+        let query = supabase
           .from('venta')
           .select('id, serie, correlativo, total, estado, fecha_emision')
           .eq('negocio_id', profile.negocio_id)
@@ -287,21 +325,33 @@ export async function executeAssistantTool(
           .order('fecha_emision', { ascending: false })
           .limit(300)
 
+        if (hastaIso) {
+          query = query.lte('fecha_emision', hastaIso)
+        }
+
+        const { data: ventas } = await query
+
         const rows = ventas || []
         const validas = rows.filter((v) => v.estado === 'PAGADA' || v.estado === 'DEVOLUCION_PARCIAL')
         const anuladas = rows.filter((v) => v.estado === 'ANULADA')
         const totalMonto = Math.round(validas.reduce((acc, v) => acc + (Number(v.total) || 0), 0) * 100) / 100
+        const totalAnulado = Math.round(anuladas.reduce((acc, v) => acc + (Number(v.total) || 0), 0) * 100) / 100
 
         return {
           periodo,
           desde_lima: desdeIso.slice(0, 10),
           comprobantes_validos: validas.length,
-          comprobantes_anulados: anuladas.length,
           total_vendido_soles: totalMonto,
+          comprobantes_anulados: anuladas.length,
+          total_anulado_soles: totalAnulado,
           ultimos_comprobantes: validas.slice(0, 5).map((v) => ({
             numero: `${v.serie}-${String(v.correlativo).padStart(8, '0')}`,
             total: Number(v.total) || 0,
             estado: v.estado,
+          })),
+          ultimas_anuladas: anuladas.slice(0, 5).map((v) => ({
+            numero: `${v.serie}-${String(v.correlativo).padStart(8, '0')}`,
+            total: Number(v.total) || 0,
           })),
           ruta_detalle: '/admin/ventas',
         }
@@ -414,11 +464,23 @@ export async function buildDeterministicFallbackAnswer(
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
 
+  if (/alerta|anomalia|auditoria|merma|anulada/.test(lower)) {
+    const res = await executeAssistantTool('consultar_alertas_auditoria', {}, profile)
+    if (res.error) return String(res.error)
+    return `Auditoría últimos 30 días en ${ctx.empresaNombre}: ${res.mermas_ultimos_30_dias} mermas, ${res.ventas_anuladas_30_dias_cantidad} ventas anuladas por S/ ${Number(res.ventas_anuladas_30_dias_soles || 0).toFixed(2)} y ${res.productos_stock_fantasma} productos con stock fantasma (/admin/auditoria).`
+  }
+
   if (/vend|caja|ingreso|cuanto.*hoy|factur/.test(lower)) {
-    const periodo = /mes/.test(lower) ? 'mes' : /semana|7/.test(lower) ? '7dias' : 'hoy'
+    const periodo = /ayer/.test(lower)
+      ? 'ayer'
+      : /mes/.test(lower)
+        ? 'mes'
+        : /semana|7/.test(lower)
+          ? '7dias'
+          : 'hoy'
     const res = await executeAssistantTool('consultar_resumen_ventas', { periodo }, profile)
     if (res.error) return String(res.error)
-    return `En ${ctx.empresaNombre} (${periodo}): se registraron ${res.comprobantes_validos} comprobantes válidos por S/ ${Number(res.total_vendido_soles || 0).toFixed(2)}. Puedes ver el detalle en /admin/ventas.`
+    return `En ${ctx.empresaNombre} (${periodo}): ${res.comprobantes_validos} ventas válidas por S/ ${Number(res.total_vendido_soles || 0).toFixed(2)} y ${res.comprobantes_anulados} anuladas por S/ ${Number(res.total_anulado_soles || 0).toFixed(2)} (/admin/ventas).`
   }
 
   if (/stock|producto|inventario|queda|cuanto hay/.test(lower)) {

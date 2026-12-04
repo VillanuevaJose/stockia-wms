@@ -44,7 +44,12 @@ function getRouteLabel(route: string): string {
 }
 
 function renderCleanLines(text: string): React.ReactNode {
-  const normalized = text.replace(/`/g, '').trim()
+  const normalized = text
+    .replace(/`/g, '')
+    .replace(/\(\s*(\/(?:admin(?:\/[a-z]+)?|vendedor))\s*\)/g, '')
+    .replace(/^\s*\/(?:admin(?:\/[a-z]+)?|vendedor)\s*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
   const parts = normalized.split(/(\*\*[^*]+\*\*)/g)
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {

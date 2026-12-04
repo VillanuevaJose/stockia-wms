@@ -37,6 +37,7 @@ describe('Guardrails y Multi-Tenant del Asistente IA Stockia', () => {
     expect(prompt).toContain('Ferretería Norte S.A.C.')
     expect(prompt).toContain('rol: vendedor')
     expect(prompt).toContain('Sede Norte (Principal)')
+    expect(prompt).toContain('Fecha actual del sistema (Perú):')
     expect(prompt).not.toContain('lucia@ejemplo.pe')
   })
 })
