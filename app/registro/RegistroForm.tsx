@@ -51,6 +51,7 @@ export function RegistroForm() {
   )
   const formRef = useRef<HTMLFormElement>(null)
 
+  const [nombreCompleto, setNombreCompleto] = useState('')
   const [nombreNegocio, setNombreNegocio] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -231,6 +232,8 @@ export function RegistroForm() {
               autoComplete="name"
               required
               autoFocus
+              value={nombreCompleto}
+              onChange={(e) => setNombreCompleto(e.target.value)}
               placeholder="Mateo Mesa"
               aria-invalid={!!(clientFieldErrors.nombre_completo || state?.fieldErrors?.nombre_completo)}
               className={`w-full rounded-[6px] border bg-white pl-9 pr-3.5 py-2 text-[13px] text-[#171717] placeholder:text-[#8f8f8f] transition-all focus:outline-none focus:ring-1 focus:ring-[#171717] focus:border-[#171717] ${
@@ -265,8 +268,9 @@ export function RegistroForm() {
               type="text"
               autoComplete="organization"
               required
-              placeholder="Distribuidora Central S.A.C."
+              value={nombreNegocio}
               onChange={(e) => setNombreNegocio(e.target.value)}
+              placeholder="Distribuidora Central S.A.C."
               aria-invalid={!!(clientFieldErrors.nombre_negocio || state?.fieldErrors?.nombre_negocio)}
               className={`w-full rounded-[6px] border bg-white pl-9 pr-3.5 py-2 text-[13px] text-[#171717] placeholder:text-[#8f8f8f] transition-all focus:outline-none focus:ring-1 focus:ring-[#171717] focus:border-[#171717] ${
                 clientFieldErrors.nombre_negocio || state?.fieldErrors?.nombre_negocio
@@ -331,8 +335,9 @@ export function RegistroForm() {
               type="email"
               autoComplete="email"
               required
-              placeholder="admin@tuempresa.com"
+              value={email}
               onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@tuempresa.com"
               aria-invalid={!!(clientFieldErrors.email || state?.fieldErrors?.email)}
               className={`w-full rounded-[6px] border bg-white pl-9 pr-3.5 py-2 text-[13px] text-[#171717] placeholder:text-[#8f8f8f] transition-all focus:outline-none focus:ring-1 focus:ring-[#171717] focus:border-[#171717] ${
                 clientFieldErrors.email || state?.fieldErrors?.email

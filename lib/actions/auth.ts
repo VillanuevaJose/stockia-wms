@@ -130,25 +130,31 @@ export async function registrarUsuarioAction(
   }
 
   const supabase = await createClient()
+  const adminClient = createAdminClient()
 
-  const { data, error } = await supabase.auth.signUp({
+  // Crear usuario confirmado sin depender del envío SMTP por hora de Supabase
+  const { data, error } = await adminClient.auth.admin.createUser({
     email: validated.data.email,
     password: validated.data.password,
-    options: {
-      data: {
-        nombre_completo: validated.data.nombre_completo,
-        nombre_negocio: validated.data.nombre_negocio,
-        ruc: validated.data.ruc || null,
-        rol: 'admin',
-        culqi_charge_id: culqiChargeId,
-        password_set: true,
-      },
+    email_confirm: true,
+    user_metadata: {
+      nombre_completo: validated.data.nombre_completo,
+      nombre_negocio: validated.data.nombre_negocio,
+      ruc: validated.data.ruc || null,
+      rol: 'admin',
+      culqi_charge_id: culqiChargeId,
+      password_set: true,
     },
   })
 
-  if (error) {
-    const msg = error.message.toLowerCase()
-    if (msg.includes('already registered') || msg.includes('already in use')) {
+  if (error || !data.user) {
+    const msg = (error?.message || '').toLowerCase()
+    if (
+      msg.includes('already registered') ||
+      msg.includes('already been registered') ||
+      msg.includes('already in use') ||
+      msg.includes('already exists')
+    ) {
       return {
         success: false,
         error: 'Este correo electrónico ya está registrado. Intenta iniciar sesión.',
@@ -156,75 +162,63 @@ export async function registrarUsuarioAction(
     }
     return {
       success: false,
-      error: 'No se pudo completar el registro: ' + error.message,
+      error: 'No se pudo completar el registro: ' + (error?.message || 'Error inesperado.'),
     }
   }
 
-  if (data.user?.identities && data.user.identities.length === 0) {
-    return {
-      success: false,
-      error: 'Este correo ya se encuentra registrado. Intenta iniciar sesión.',
-    }
-  }
-
-  if (data.user?.id) {
-    const adminClient = createAdminClient()
-    try {
-      const { data: rpcRes, error: rpcErr } = await adminClient.rpc('registrar_negocio_y_admin', {
-        p_nombre_negocio: validated.data.nombre_negocio,
-        p_ruc: validated.data.ruc || undefined,
-        p_nombre_completo: validated.data.nombre_completo,
-        p_user_id: data.user.id,
-      })
-
-      if (rpcErr) {
-        await adminClient.auth.admin.deleteUser(data.user.id)
-        return {
-          success: false,
-          error: 'Error al registrar la empresa: ' + rpcErr.message,
-        }
-      }
-
-      const negocioId = (rpcRes as { negocio_id?: string } | null)?.negocio_id || null
-
-      await adminClient.auth.admin.updateUserById(data.user.id, {
-        email_confirm: true,
-        user_metadata: {
-          nombre_completo: validated.data.nombre_completo,
-          rol: 'admin',
-          nombre_negocio: validated.data.nombre_negocio,
-          ruc: validated.data.ruc || null,
-          negocio_id: negocioId,
-          culqi_charge_id: culqiChargeId,
-          password_set: true,
-        },
-      })
-
-      if (negocioId) {
-        invalidateFastCache('usuarios', negocioId)
-      }
-    } catch {
-      await adminClient.auth.admin.deleteUser(data.user.id).catch(() => undefined)
-      return {
-        success: false,
-        error: 'Error interno en la configuración inicial de la empresa.',
-      }
-    }
-  }
-
-  if (!data.session) {
-    const { error: signInErr } = await supabase.auth.signInWithPassword({
-      email: validated.data.email,
-      password: validated.data.password,
+  try {
+    const { data: rpcRes, error: rpcErr } = await adminClient.rpc('registrar_negocio_y_admin', {
+      p_nombre_negocio: validated.data.nombre_negocio,
+      p_ruc: validated.data.ruc || undefined,
+      p_nombre_completo: validated.data.nombre_completo,
+      p_user_id: data.user.id,
     })
 
-    if (signInErr) {
+    if (rpcErr) {
+      await adminClient.auth.admin.deleteUser(data.user.id)
       return {
-        success: true,
-        requiresEmailConfirmation: true,
-        message:
-          '¡Registro exitoso! Tu empresa ha sido creada y tu usuario configurado como Administrador General. Inicia sesión para acceder a tu panel.',
+        success: false,
+        error: 'Error al registrar la empresa: ' + rpcErr.message,
       }
+    }
+
+    const negocioId = (rpcRes as { negocio_id?: string } | null)?.negocio_id || null
+
+    await adminClient.auth.admin.updateUserById(data.user.id, {
+      email_confirm: true,
+      user_metadata: {
+        nombre_completo: validated.data.nombre_completo,
+        rol: 'admin',
+        nombre_negocio: validated.data.nombre_negocio,
+        ruc: validated.data.ruc || null,
+        negocio_id: negocioId,
+        culqi_charge_id: culqiChargeId,
+        password_set: true,
+      },
+    })
+
+    if (negocioId) {
+      invalidateFastCache('usuarios', negocioId)
+    }
+  } catch {
+    await adminClient.auth.admin.deleteUser(data.user.id).catch(() => undefined)
+    return {
+      success: false,
+      error: 'Error interno en la configuración inicial de la empresa.',
+    }
+  }
+
+  const { error: signInErr } = await supabase.auth.signInWithPassword({
+    email: validated.data.email,
+    password: validated.data.password,
+  })
+
+  if (signInErr) {
+    return {
+      success: true,
+      requiresEmailConfirmation: true,
+      message:
+        '¡Registro exitoso! Tu empresa ha sido creada y tu usuario configurado como Administrador General. Inicia sesión para acceder a tu panel.',
     }
   }
 
