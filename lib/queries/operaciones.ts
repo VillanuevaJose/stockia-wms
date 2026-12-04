@@ -258,6 +258,7 @@ export interface VentaRow {
   cliente_nombre: string
   vendedor_nombre: string
   total: number
+  monto_devuelto?: number
   estado: 'PENDIENTE' | 'PAGADA' | 'ANULADA' | 'DEVOLUCION_PARCIAL'
   fecha: string
 }
@@ -280,7 +281,8 @@ export async function getVentasList(): Promise<VentaRow[]> {
           estado,
           created_at,
           cliente:cliente_id (nombre_o_razon_social),
-          usuario:usuario_id (nombre_completo)
+          usuario:usuario_id (nombre_completo),
+          devolucion (monto_total)
         `)
         .order('created_at', { ascending: false })
         .limit(100)
@@ -298,21 +300,28 @@ export async function getVentasList(): Promise<VentaRow[]> {
         created_at: string
         cliente?: { nombre_o_razon_social?: string } | { nombre_o_razon_social?: string }[]
         usuario?: { nombre_completo?: string } | { nombre_completo?: string }[]
+        devolucion?: Array<{ monto_total?: number }> | null
       }
 
-      return (ventas as RawVentaDb[]).map((v) => ({
-        id: v.id,
-        numero_comprobante: `${v.serie}-${String(v.correlativo).padStart(8, '0')}`,
-        cliente_nombre: Array.isArray(v.cliente)
-          ? v.cliente[0]?.nombre_o_razon_social || 'Cliente General'
-          : v.cliente?.nombre_o_razon_social || 'Cliente General',
-        vendedor_nombre: Array.isArray(v.usuario)
-          ? v.usuario[0]?.nombre_completo || 'Vendedor'
-          : v.usuario?.nombre_completo || 'Vendedor',
-        total: Number(v.total) || 0,
-        estado: v.estado as VentaRow['estado'],
-        fecha: v.created_at,
-      }))
+      return (ventas as RawVentaDb[]).map((v) => {
+        const devs = Array.isArray(v.devolucion) ? v.devolucion : []
+        const montoDevuelto =
+          Math.round(devs.reduce((acc, d) => acc + (Number(d.monto_total) || 0), 0) * 100) / 100
+        return {
+          id: v.id,
+          numero_comprobante: `${v.serie}-${String(v.correlativo).padStart(8, '0')}`,
+          cliente_nombre: Array.isArray(v.cliente)
+            ? v.cliente[0]?.nombre_o_razon_social || 'Cliente General'
+            : v.cliente?.nombre_o_razon_social || 'Cliente General',
+          vendedor_nombre: Array.isArray(v.usuario)
+            ? v.usuario[0]?.nombre_completo || 'Vendedor'
+            : v.usuario?.nombre_completo || 'Vendedor',
+          total: Number(v.total) || 0,
+          monto_devuelto: montoDevuelto,
+          estado: v.estado as VentaRow['estado'],
+          fecha: v.created_at,
+        }
+      })
     },
     profile?.negocio_id
   )

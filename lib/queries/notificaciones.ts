@@ -152,7 +152,7 @@ export async function getNotificacionesParaUsuario(
 ): Promise<NotificationItem[]> {
   return withFastCache(
     `notificaciones-${profile.rol}`,
-    20,
+    3,
     async () => {
       const supabase = await createClient()
       const canSeeWarehouse = profile.rol === 'admin' || profile.rol === 'almacenero'

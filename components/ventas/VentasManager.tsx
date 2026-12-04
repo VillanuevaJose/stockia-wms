@@ -74,7 +74,10 @@ export function VentasManager({
   const ventasValidas = ventas.filter(
     (v) => v.estado === 'PAGADA' || v.estado === 'DEVOLUCION_PARCIAL'
   )
-  const totalMonto = ventasValidas.reduce((acc, v) => acc + v.total, 0)
+  const totalMonto = ventasValidas.reduce(
+    (acc, v) => acc + Math.max(0, v.total - (v.monto_devuelto || 0)),
+    0
+  )
   const totalComprobantes = ventas.length
   const ticketPromedio = ventasValidas.length > 0 ? totalMonto / ventasValidas.length : 0
 
@@ -357,7 +360,12 @@ export function VentasManager({
                       {v.vendedor_nombre}
                     </td>
                     <td className="py-2.5 px-3.5 text-right font-sans font-bold tabular-nums">
-                      S/ {v.total.toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                      <div>S/ {v.total.toLocaleString('es-PE', { minimumFractionDigits: 2 })}</div>
+                      {(v.monto_devuelto || 0) > 0 && (
+                        <div className="text-[10.5px] font-medium text-[#B45309]">
+                          NC: -S/ {(v.monto_devuelto || 0).toLocaleString('es-PE', { minimumFractionDigits: 2 })}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3.5 text-center whitespace-nowrap">
                       <span

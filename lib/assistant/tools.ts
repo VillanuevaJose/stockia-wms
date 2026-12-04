@@ -333,7 +333,7 @@ export async function executeAssistantTool(
 
         let query = supabase
           .from('venta')
-          .select('id, serie, correlativo, total, estado, fecha_emision')
+          .select('id, serie, correlativo, total, estado, fecha_emision, devolucion(monto_total)')
           .eq('negocio_id', profile.negocio_id)
           .gte('fecha_emision', desdeIso)
           .order('fecha_emision', { ascending: false })
@@ -348,7 +348,19 @@ export async function executeAssistantTool(
         const rows = ventas || []
         const validas = rows.filter((v) => v.estado === 'PAGADA' || v.estado === 'DEVOLUCION_PARCIAL')
         const anuladas = rows.filter((v) => v.estado === 'ANULADA')
-        const totalMonto = Math.round(validas.reduce((acc, v) => acc + (Number(v.total) || 0), 0) * 100) / 100
+        const getDev = (v: unknown) => {
+          const raw = (v as { devolucion?: Array<{ monto_total?: number }> | null }).devolucion
+          return Array.isArray(raw)
+            ? raw.reduce((s, d) => s + (Number(d.monto_total) || 0), 0)
+            : 0
+        }
+        const totalDevueltoParcial =
+          Math.round(validas.reduce((acc, v) => acc + getDev(v), 0) * 100) / 100
+        const totalMonto =
+          Math.round(
+            validas.reduce((acc, v) => acc + Math.max(0, (Number(v.total) || 0) - getDev(v)), 0) *
+              100
+          ) / 100
         const totalAnulado = Math.round(anuladas.reduce((acc, v) => acc + (Number(v.total) || 0), 0) * 100) / 100
 
         return {
@@ -356,6 +368,7 @@ export async function executeAssistantTool(
           desde_lima: desdeIso.slice(0, 10),
           comprobantes_validos: validas.length,
           total_vendido_soles: totalMonto,
+          total_devuelto_parcial_soles: totalDevueltoParcial,
           comprobantes_anulados: anuladas.length,
           total_anulado_soles: totalAnulado,
           ultimos_comprobantes: validas.slice(0, 5).map((v) => ({

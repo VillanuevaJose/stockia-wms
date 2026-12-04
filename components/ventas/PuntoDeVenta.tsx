@@ -637,6 +637,7 @@ export function PuntoDeVenta({
           estado: 'PENDIENTE',
         })
         await refreshQueueState()
+        registrarDeltaLocal(selectedAlmacenId)
         setVentaExitosa({
           numero_comprobante: numProvisional,
           total,
@@ -675,7 +676,6 @@ export function PuntoDeVenta({
         if (!res.success) {
           setErrorMsg(res.error || 'Ocurrió un error al procesar la venta.')
         } else {
-          registrarDeltaLocal(selectedAlmacenId)
           const numComp = res.numero_comprobante || `${serie}-00000001`
           const totalReal = Number(res.total ?? total)
           const corrNum =

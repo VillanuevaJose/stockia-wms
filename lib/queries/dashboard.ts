@@ -146,7 +146,7 @@ export async function getDashboardData(): Promise<DashboardDataPayload> {
           .limit(8),
         supabase
           .from('venta')
-          .select('fecha_emision, total, estado')
+          .select('fecha_emision, total, estado, devolucion(monto_total)')
           .gte('fecha_emision', hace7Dias.isoStart)
           .neq('estado', 'ANULADA')
           .limit(2000),
@@ -239,7 +239,11 @@ export async function getDashboardData(): Promise<DashboardDataPayload> {
 
       let ventas7dTotal = 0
       for (const v of ventasRaw || []) {
-        const monto = Number(v.total) || 0
+        const devs = Array.isArray((v as { devolucion?: Array<{ monto_total?: number }> }).devolucion)
+          ? ((v as { devolucion?: Array<{ monto_total?: number }> }).devolucion || [])
+          : []
+        const devMonto = devs.reduce((acc, d) => acc + (Number(d.monto_total) || 0), 0)
+        const monto = Math.max(0, (Number(v.total) || 0) - devMonto)
         const key = toLimaDateKey(new Date(v.fecha_emision))
         const entry = flujoMap.get(key)
         if (entry) {
