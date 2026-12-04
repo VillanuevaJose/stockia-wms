@@ -75,7 +75,9 @@ export async function proxy(request: NextRequest) {
         pathname === '/vendedor' ||
         pathname.startsWith('/vendedor/') ||
         pathname === '/admin/productos' ||
-        pathname.startsWith('/admin/ventas')
+        pathname.startsWith('/admin/ventas') ||
+        pathname === '/admin/asistente' ||
+        pathname.startsWith('/admin/asistente/')
 
       if (!allowedVendedor && (pathname.startsWith('/admin') || pathname.startsWith('/almacenero'))) {
         const redirectUrl = request.nextUrl.clone()

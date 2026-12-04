@@ -555,3 +555,47 @@ export function Send({ size = 18, className = '', ...props }: IconProps) {
     </svg>
   )
 }
+
+export function AssistantOrbIcon({ size = 20, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-30 12 12)" />
+      <ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(30 12 12)" />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+      <circle cx="18.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="5.5" cy="16.5" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+export function Maximize2({ size = 18, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <polyline points="15 3 21 3 21 9" />
+      <polyline points="9 21 3 21 3 15" />
+      <line x1="21" y1="3" x2="14" y2="10" />
+      <line x1="3" y1="21" x2="10" y2="14" />
+    </svg>
+  )
+}
+
+export function Minimize2({ size = 18, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <polyline points="4 14 10 14 10 20" />
+      <polyline points="20 10 14 10 14 4" />
+      <line x1="14" y1="10" x2="21" y2="3" />
+      <line x1="3" y1="21" x2="10" y2="14" />
+    </svg>
+  )
+}
+
+export function ExternalLink({ size = 18, className = '', ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} {...defaultProps} {...props}>
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+      <polyline points="15 3 21 3 21 9" />
+      <line x1="10" y1="14" x2="21" y2="3" />
+    </svg>
+  )
+}

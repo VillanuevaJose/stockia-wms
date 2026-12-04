@@ -30,6 +30,11 @@ const navSections: NavSection[] = [
         roles: ['admin', 'almacenero', 'vendedor'],
       },
       {
+        title: 'Asistente IA',
+        href: '/admin/asistente',
+        roles: ['admin', 'almacenero', 'vendedor'],
+      },
+      {
         title: 'Kardex y Movimientos',
         href: '/admin/movimientos',
         roles: ['admin', 'almacenero'],
