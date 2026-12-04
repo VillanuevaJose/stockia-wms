@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { Menu, Search, LogOut } from '../ui/icons'
 import { cerrarSesionAction } from '../../lib/actions/auth'
 import { CommandPaletteModal } from './CommandPaletteModal'
+import { NotificationsBell } from './NotificationsBell'
 
 interface AppTopbarProps {
   userName: string
@@ -67,8 +68,10 @@ export function AppTopbar({
           </button>
         </div>
 
-        {/* Identidad de usuario y Salida */}
+        {/* Notificaciones, Identidad de usuario y Salida */}
         <div className="flex items-center gap-3 shrink-0">
+          <NotificationsBell userRole={userRole} userEmail={userEmail} />
+
           <div className="text-right leading-tight hidden sm:block" title={userEmail}>
             <div className="text-[13px] font-medium text-[#16201C]">{userName}</div>
             <div className="text-[11px] text-[#6B7A72]">{roleLabels[userRole] || userRole}</div>
